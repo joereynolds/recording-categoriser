@@ -8,6 +8,8 @@ doomscrolling through hundreds of recordings.
 
 ## Screenshots
 
+<img width="2550" height="1110" alt="image" src="https://github.com/user-attachments/assets/8e8a9f96-3061-42e0-8fd1-3d6c84b24cf2" />
+
 ## Install
 
 You can run `make`. There's no binaries or anything.
