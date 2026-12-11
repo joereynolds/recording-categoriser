@@ -1,5 +1,7 @@
 #include "Recording.h"
 
+#include "Theme.h"
+
 #include <QFileInfo>
 #include <QPainter>
 #include <QPixmap>
@@ -106,7 +108,9 @@ QColor tagColor(const QString &tag)
         h ^= ch.unicode();
         h *= 16777619u;
     }
-    return QColor::fromHsl(int(h % 360), 150, 190);
+    if (Theme::isDark())
+        return QColor::fromHsl(int(h % 360), 105, 92);
+    return QColor::fromHsl(int(h % 360), 150, 192);
 }
 
 QColor textColorOn(const QColor &bg)

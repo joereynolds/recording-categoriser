@@ -21,6 +21,9 @@ key, BPM and notes.
 
 ## At a glance
 
+- Every recording shows its **waveform** in the list. Click anywhere on one to
+  play from that point; the playing row fills in as it plays. The player bar
+  and detail panel have larger waveforms you can click or drag to seek.
 - Rows are tinted by colour label, with status and tags shown as coloured chips.
 - Sidebar filters by status, colour and tags (tick several tags to AND them), with counts.
 - "Active" hides discarded takes; "(untagged)" finds what still needs sorting.
@@ -28,6 +31,12 @@ key, BPM and notes.
 - The recording date is read from phone-style file names
   (`Recording_20240312_183005`, `2024-06-01 09.15.22`, `Voice 230501_121500`),
   falling back to the file's timestamps.
+
+Light and dark themes: use the half-moon button in the toolbar (or
+Ctrl+Shift+D), or let it follow your system setting.
+
+Waveforms and exact lengths are worked out in the background the first time a
+recording is seen, and cached in the database.
 
 ## Keys (in the list)
 
@@ -40,6 +49,7 @@ key, BPM and notes.
 | F2 / Ctrl+T | Edit title / add tag |
 | Right-click | Bulk status, colour, rating, tags |
 | Ctrl+F, Ctrl+O, F5 | Search, open folder, rescan |
+| Ctrl+Shift+D | Toggle light / dark |
 
 Turn on **Auto-play on select** to step through a batch with the arrow keys.
 
@@ -51,7 +61,7 @@ make DIR=~/Recordings     # open a specific folder
 make clean
 ```
 
-Requires Qt 6.5+ (Widgets, Multimedia, Sql with the SQLite driver, Concurrent) and CMake.
+Requires Qt 6.5+ (Widgets, Multimedia, Sql with the SQLite driver, Concurrent, Svg) and CMake.
 
 Or with CMake directly:
 

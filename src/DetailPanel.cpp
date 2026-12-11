@@ -1,11 +1,14 @@
 #include "DetailPanel.h"
 
 #include "FlowLayout.h"
+#include "Icons.h"
+#include "Waveform.h"
 #include "StarRating.h"
 
 #include <QComboBox>
 #include <QCompleter>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -23,21 +26,23 @@
 
 DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
 {
+    setObjectName(QStringLiteral("detailPanel"));
+    setAttribute(Qt::WA_StyledBackground);
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(10, 10, 10, 10);
+    outer->setContentsMargins(14, 14, 14, 14);
 
     m_empty = new QLabel(tr("Select a recording to see and edit its details."));
     m_empty->setAlignment(Qt::AlignCenter);
     m_empty->setWordWrap(true);
-    m_empty->setEnabled(false);
     outer->addWidget(m_empty, 1);
 
     m_form = new QWidget;
     auto *v = new QVBoxLayout(m_form);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(8);
+    v->setSpacing(10);
 
     m_title = new QLineEdit;
+    m_title->setObjectName(QStringLiteral("titleEdit"));
     QFont tf = m_title->font();
     tf.setPointSizeF(tf.pointSizeF() * 1.35);
     tf.setBold(true);
@@ -49,20 +54,35 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     m_fileInfo->setWordWrap(true);
     m_fileInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_fileInfo->setTextFormat(Qt::RichText);
+    m_fileInfo->setObjectName(QStringLiteral("fileInfo"));
+    m_fileInfo->setContentsMargins(7, 0, 0, 0);
     v->addWidget(m_fileInfo);
 
+    m_wave = new WaveformSeek;
+    m_wave->setFixedHeight(56);
+    m_wave->setToolTip(tr("Click to play from here"));
+    v->addWidget(m_wave);
+    connect(m_wave, &WaveformSeek::seekRequested, this, &DetailPanel::seekRequested);
+
     auto *buttons = new QHBoxLayout;
-    auto *play = new QPushButton(style()->standardIcon(QStyle::SP_MediaPlay), tr("Play"));
-    auto *reveal = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Show in folder"));
-    buttons->addWidget(play);
-    buttons->addWidget(reveal);
+    m_playButton = new QPushButton(tr("Play"));
+    m_revealButton = new QPushButton(tr("Show in folder"));
+    for (QPushButton *b : {m_playButton, m_revealButton}) {
+        b->setObjectName(QStringLiteral("pill"));
+        b->setCursor(Qt::PointingHandCursor);
+        buttons->addWidget(b);
+    }
     buttons->addStretch();
     v->addLayout(buttons);
-    connect(play, &QPushButton::clicked, this, &DetailPanel::playRequested);
-    connect(reveal, &QPushButton::clicked, this, [this] { emit showInFolderRequested(m_rec.path); });
+    v->addSpacing(4);
+    connect(m_playButton, &QPushButton::clicked, this, &DetailPanel::playRequested);
+    connect(m_revealButton, &QPushButton::clicked, this, [this] { emit showInFolderRequested(m_rec.path); });
 
     auto *form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setHorizontalSpacing(14);
+    form->setVerticalSpacing(10);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
 
     m_status = new QComboBox;
     for (int s = 0; s < Meta::StatusCount; ++s)
@@ -83,6 +103,7 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     m_tagChips = new QWidget;
     m_tagFlow = new FlowLayout(m_tagChips, 4);
     m_tagInput = new QLineEdit;
+    m_tagInput->setObjectName(QStringLiteral("tagInput"));
     m_tagInput->setPlaceholderText(tr("Add tag… (Enter; commas for several)"));
     m_tagModel = new QStringListModel(this);
     auto *completer = new QCompleter(m_tagModel, this);
@@ -108,6 +129,7 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
 
     v->addLayout(form);
 
+    v->addSpacing(4);
     v->addWidget(new QLabel(tr("Notes")));
     m_notes = new QPlainTextEdit;
     m_notes->setPlaceholderText(tr("Lyrics, chords, tuning, what this idea could be for…"));
@@ -156,7 +178,31 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     connect(completer, qOverload<const QString &>(&QCompleter::activated), this,
             [this](const QString &) { addTagsFromText(m_tagInput->text()); }, Qt::QueuedConnection);
 
+    refreshIcons();
     setRecording(nullptr);
+}
+
+void DetailPanel::changeEvent(QEvent *e)
+{
+    if (e->type() == QEvent::PaletteChange) {
+        refreshIcons();
+        if (m_has)
+            rebuildTagChips(); // tag colours depend on the theme
+    }
+    QWidget::changeEvent(e);
+}
+
+void DetailPanel::refreshIcons()
+{
+    const QColor fg = palette().color(QPalette::ButtonText);
+    m_playButton->setIcon(Icons::icon(Icons::Play, fg));
+    m_revealButton->setIcon(Icons::icon(Icons::Folder, fg));
+}
+
+void DetailPanel::setPlaybackProgress(const QString &fingerprint, double progress)
+{
+    if (m_has)
+        m_wave->setProgress(fingerprint == m_rec.fingerprint ? progress : -1);
 }
 
 void DetailPanel::commit()
@@ -222,6 +268,9 @@ void DetailPanel::setRecording(const Recording *r)
             m_tagInput->clear();
         rebuildTagChips();
         updateFileInfo();
+        m_wave->setWaveform(m_rec.waveform);
+        if (!sameRecording)
+            m_wave->setProgress(-1);
     }
     m_notesDirty = false;
     m_loading = false;
@@ -232,6 +281,8 @@ void DetailPanel::refreshFacts(const Recording &r)
     if (!m_has || r.fingerprint != m_rec.fingerprint)
         return;
     m_rec.durationMs = r.durationMs;
+    m_rec.waveform = r.waveform;
+    m_wave->setWaveform(r.waveform);
     updateFileInfo();
 }
 
@@ -244,7 +295,7 @@ void DetailPanel::updateFileInfo()
         facts << Meta::formatDuration(m_rec.durationMs);
     facts << QLocale().formattedDataSize(m_rec.size);
     const QString folder = m_rec.relativeDir.isEmpty() ? QString() : m_rec.relativeDir + '/';
-    m_fileInfo->setText(QStringLiteral("<span style='color:gray'>%1<b>%2</b><br>%3</span>")
+    m_fileInfo->setText(QStringLiteral("%1<b>%2</b><br>%3")
                             .arg(folder.toHtmlEscaped(), m_rec.fileName.toHtmlEscaped(),
                                  facts.join(QStringLiteral(" · ")).toHtmlEscaped()));
     m_fileInfo->setToolTip(QDir::toNativeSeparators(m_rec.path));
@@ -281,7 +332,6 @@ void DetailPanel::rebuildTagChips()
     m_tagFlow->clearWidgets();
     if (m_rec.tags.isEmpty()) {
         auto *none = new QLabel(tr("No tags yet"));
-        none->setEnabled(false);
         m_tagFlow->addWidget(none);
     }
     for (const QString &tag : m_rec.tags) {
@@ -291,7 +341,7 @@ void DetailPanel::rebuildTagChips()
         b->setCursor(Qt::PointingHandCursor);
         const QColor c = Meta::tagColor(tag);
         b->setStyleSheet(QStringLiteral(
-            "QToolButton { background: %1; color: %2; border: none; border-radius: 9px; padding: 2px 8px; }"
+            "QToolButton { background: %1; color: %2; border: none; border-radius: 10px; padding: 3px 9px; }"
             "QToolButton:hover { background: %3; }")
                              .arg(c.name(), Meta::textColorOn(c).name(), c.darker(120).name()));
         connect(b, &QToolButton::clicked, this, [this, tag] {

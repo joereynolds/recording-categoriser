@@ -16,6 +16,7 @@ public:
     QHash<QString, Recording> loadAll() const;
     bool save(const Recording &r);
     bool saveDuration(const QString &fingerprint, const QString &path, qint64 ms);
+    bool saveAnalysis(const QString &fingerprint, const QString &path, qint64 ms, const QByteArray &waveform);
 
 private:
     QSqlDatabase db() const;

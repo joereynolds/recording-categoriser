@@ -2,13 +2,13 @@
 
 #include "Database.h"
 #include "Scanner.h"
+#include "Theme.h"
 
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <functional>
 
 class DetailPanel;
-class DurationProber;
 class FilterProxy;
 class PlayerBar;
 class QFileSystemWatcher;
@@ -16,6 +16,8 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QSplitter;
+class QToolButton;
+class WaveformAnalyzer;
 class QStackedWidget;
 class QTimer;
 class RecordingModel;
@@ -29,12 +31,15 @@ public:
 
 protected:
     void closeEvent(QCloseEvent *e) override;
+    void changeEvent(QEvent *e) override;
 
 private:
     QWidget *buildSidebar();
     QWidget *buildWelcome();
     void buildToolbar();
     void restoreSettings(const QString &initialDir);
+    void refreshIcons();
+    void setTheme(Theme::Mode mode);
     void saveSettings();
 
     void chooseFolder();
@@ -44,6 +49,7 @@ private:
     void onCurrentChanged();
     void onDetailEdited(const Recording &r);
     void onDurationFound(const QString &fp, qint64 ms);
+    void onAnalysed(const QString &fp, qint64 ms, const QByteArray &peaks);
 
     void scheduleSidebarRefresh();
     void refreshSidebar();
@@ -52,7 +58,8 @@ private:
 
     void togglePlay();
     void playCurrent();
-    void playRecording(const Recording &r);
+    void playRecording(const Recording &r, double startFraction = 0);
+    void playAt(const Recording &r, double fraction);
 
     void showContextMenu(const QPoint &pos);
     void showHeaderMenu(const QPoint &pos);
@@ -71,7 +78,15 @@ private:
     RecordingTable *m_table;
     DetailPanel *m_detail;
     PlayerBar *m_player;
-    DurationProber *m_prober;
+    WaveformAnalyzer *m_analyzer;
+
+    QAction *m_openAction = nullptr;
+    QAction *m_rescanAction = nullptr;
+    QAction *m_helpAction = nullptr;
+    QAction *m_searchIcon = nullptr;
+    QToolButton *m_themeButton = nullptr;
+    QList<QAction *> m_themeActions;
+    QLabel *m_welcomeIcon = nullptr;
 
     QStackedWidget *m_stack;
     QSplitter *m_splitter;

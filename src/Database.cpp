@@ -70,6 +70,20 @@ bool Database::open(QString *error)
             return false;
         }
     }
+
+    // v2: waveform peaks
+    bool hasWaveform = false;
+    q.exec(QStringLiteral("PRAGMA table_info(recordings)"));
+    while (q.next())
+        hasWaveform |= q.value(1).toString() == QLatin1String("waveform");
+    if (!hasWaveform) {
+        if (!q.exec(QStringLiteral("ALTER TABLE recordings ADD COLUMN waveform BLOB"))) {
+            if (error)
+                *error = q.lastError().text();
+            return false;
+        }
+        q.exec(QStringLiteral("UPDATE meta SET value = '2' WHERE key = 'schema_version'"));
+    }
     return true;
 }
 
@@ -78,7 +92,7 @@ QHash<QString, Recording> Database::loadAll() const
     QHash<QString, Recording> out;
     QSqlQuery q(db());
     q.exec(QStringLiteral("SELECT fingerprint, last_path, title, status, rating, color,"
-                          " musical_key, bpm, notes, duration_ms FROM recordings"));
+                          " musical_key, bpm, notes, duration_ms, waveform FROM recordings"));
     while (q.next()) {
         Recording r;
         r.fingerprint = q.value(0).toString();
@@ -91,6 +105,7 @@ QHash<QString, Recording> Database::loadAll() const
         r.bpm = q.value(7).toInt();
         r.notes = q.value(8).toString();
         r.durationMs = q.value(9).toLongLong();
+        r.waveform = q.value(10).toByteArray();
         out.insert(r.fingerprint, r);
     }
     q.exec(QStringLiteral("SELECT fingerprint, tag FROM tags ORDER BY tag"));
@@ -165,6 +180,26 @@ bool Database::saveDuration(const QString &fingerprint, const QString &path, qin
     q.addBindValue(ms);
     if (!q.exec()) {
         qWarning() << "Failed to save duration:" << q.lastError().text();
+        return false;
+    }
+    return true;
+}
+
+bool Database::saveAnalysis(const QString &fingerprint, const QString &path, qint64 ms, const QByteArray &waveform)
+{
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral(
+        "INSERT INTO recordings (fingerprint, last_path, duration_ms, waveform) VALUES (?,?,?,?)"
+        " ON CONFLICT(fingerprint) DO UPDATE SET"
+        "  duration_ms = CASE WHEN excluded.duration_ms > 0 THEN excluded.duration_ms"
+        "                     ELSE MAX(recordings.duration_ms, 0) END,"
+        "  waveform = excluded.waveform, last_path = excluded.last_path"));
+    q.addBindValue(fingerprint);
+    q.addBindValue(path);
+    q.addBindValue(ms);
+    q.addBindValue(waveform);
+    if (!q.exec()) {
+        qWarning() << "Failed to save waveform:" << q.lastError().text();
         return false;
     }
     return true;

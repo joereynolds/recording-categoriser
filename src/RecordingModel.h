@@ -9,9 +9,10 @@
 class RecordingModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum Column { ColTitle, ColStatus, ColTags, ColRating, ColLength, ColRecorded,
+    enum Column { ColTitle, ColWaveform, ColStatus, ColTags, ColRating, ColLength, ColRecorded,
                   ColKey, ColBpm, ColFile, ColCount };
-    enum Roles { SortRole = Qt::UserRole + 1, ChipTextsRole, ChipColorsRole, FingerprintRole };
+    enum Roles { SortRole = Qt::UserRole + 1, ChipTextsRole, ChipColorsRole, FingerprintRole,
+                 WaveformRole, ProgressRole, ColorLabelRole, StatusRole };
 
     explicit RecordingModel(QObject *parent = nullptr);
 
@@ -28,11 +29,14 @@ public:
     // Copies the metadata onto every row with this fingerprint (duplicates share metadata).
     void updateRecording(const Recording &r);
     void setDuration(const QString &fingerprint, qint64 ms);
+    void setAnalysis(const QString &fingerprint, qint64 ms, const QByteArray &waveform);
     void setPlaying(const QString &fingerprint);
+    void setPlaybackProgress(double progress);
 
 private:
     void emitRowChanged(const QString &fingerprint);
     QVector<Recording> m_items;
     QHash<QString, QList<int>> m_rowsByFp;
     QString m_playingFp;
+    double m_progress = 0;
 };

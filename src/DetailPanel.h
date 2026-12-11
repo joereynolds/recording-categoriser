@@ -12,7 +12,9 @@ class QPlainTextEdit;
 class QSpinBox;
 class QStringListModel;
 class QTimer;
+class QPushButton;
 class StarRating;
+class WaveformSeek;
 
 // Right-hand editor for the current recording. Every change is emitted
 // immediately via edited(); free-text fields are committed on focus loss,
@@ -23,7 +25,8 @@ public:
     explicit DetailPanel(QWidget *parent = nullptr);
 
     void setRecording(const Recording *r); // nullptr = nothing selected
-    void refreshFacts(const Recording &r); // update file info (e.g. duration) without touching edits
+    void refreshFacts(const Recording &r); // update duration/waveform without touching edits
+    void setPlaybackProgress(const QString &fingerprint, double progress);
     void setKnownTags(const QStringList &tags);
     void flush();
     void focusTitle();
@@ -33,8 +36,13 @@ signals:
     void edited(const Recording &r);
     void playRequested();
     void showInFolderRequested(const QString &path);
+    void seekRequested(double fraction);
+
+protected:
+    void changeEvent(QEvent *e) override;
 
 private:
+    void refreshIcons();
     void commit();
     void commitNotes();
     void addTagsFromText(const QString &text);
@@ -50,6 +58,9 @@ private:
     QWidget *m_form;
     QLineEdit *m_title;
     QLabel *m_fileInfo;
+    WaveformSeek *m_wave;
+    QPushButton *m_playButton;
+    QPushButton *m_revealButton;
     QComboBox *m_status;
     StarRating *m_rating;
     QComboBox *m_color;

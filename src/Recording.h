@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QByteArray>
 #include <QColor>
 #include <QDateTime>
 #include <QIcon>
@@ -15,7 +16,8 @@ struct Recording {
     QString relativeDir;   // folder relative to the library root ("" = root)
     qint64 size = 0;
     QDateTime recordedAt;
-    qint64 durationMs = -1; // -1 = not probed yet, 0 = unknown
+    qint64 durationMs = -1; // -1 = not analysed yet, 0 = unknown
+    QByteArray waveform;    // Waveform::Buckets peaks; empty = not analysed, 1 byte = undecodable
 
     // User metadata (stored in the database)
     QString title;

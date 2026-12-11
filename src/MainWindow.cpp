@@ -2,13 +2,18 @@
 
 #include "ChipDelegate.h"
 #include "DetailPanel.h"
-#include "DurationProber.h"
 #include "FilterProxy.h"
+#include "Icons.h"
 #include "PlayerBar.h"
+#include "RatingDelegate.h"
 #include "RecordingModel.h"
 #include "RecordingTable.h"
+#include "Settings.h"
+#include "Waveform.h"
+#include "WaveformAnalyzer.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
@@ -31,29 +36,24 @@
 #include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QStyleHints>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrent>
 
 namespace {
 
-QSettings settings()
-{
-    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-    return QSettings(QDir(dir).filePath(QStringLiteral("settings.ini")), QSettings::IniFormat);
-}
-
 QLabel *sectionLabel(const QString &text)
 {
     auto *l = new QLabel(text.toUpper());
+    l->setObjectName(QStringLiteral("sectionLabel"));
     QFont f = l->font();
-    f.setBold(true);
-    f.setPointSizeF(f.pointSizeF() * 0.85);
+    f.setPointSizeF(f.pointSizeF() * 0.8);
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.8);
     l->setFont(f);
-    l->setEnabled(false);
-    l->setContentsMargins(4, 8, 0, 2);
     return l;
 }
 
@@ -63,11 +63,14 @@ QListWidget *sidebarList()
     l->setFrameShape(QFrame::NoFrame);
     l->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     l->setAttribute(Qt::WA_MacShowFocusRect, false);
+    l->setIconSize(QSize(12, 12));
     return l;
 }
 
 void fitListHeight(QListWidget *l)
 {
+    l->ensurePolished(); // item padding comes from the stylesheet
+    l->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     int h = 2 * l->frameWidth();
     for (int i = 0; i < l->count(); ++i)
         h += l->sizeHintForRow(i);
@@ -102,7 +105,10 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     m_table->setFrameShape(QFrame::NoFrame);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     m_table->verticalHeader()->hide();
-    m_table->verticalHeader()->setDefaultSectionSize(m_table->fontMetrics().height() + 12);
+    m_table->verticalHeader()->setDefaultSectionSize(m_table->fontMetrics().height() + 20);
+    m_table->setIconSize(QSize(12, 12));
+    m_table->setItemDelegateForColumn(RecordingModel::ColWaveform, new WaveformDelegate(m_table));
+    m_table->setRatingDelegate(new RatingDelegate(m_table));
     auto *chips = new ChipDelegate(m_table);
     m_table->setItemDelegateForColumn(RecordingModel::ColStatus, chips);
     m_table->setItemDelegateForColumn(RecordingModel::ColTags, chips);
@@ -112,11 +118,12 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     header->setStretchLastSection(true);
     header->setContextMenuPolicy(Qt::CustomContextMenu);
     const int em = m_table->fontMetrics().horizontalAdvance(QLatin1Char('M'));
-    header->resizeSection(RecordingModel::ColTitle, em * 18);
+    header->resizeSection(RecordingModel::ColTitle, em * 17);
+    header->resizeSection(RecordingModel::ColWaveform, em * 13);
     header->resizeSection(RecordingModel::ColStatus, em * 9);
     header->resizeSection(RecordingModel::ColTags, em * 16);
-    header->resizeSection(RecordingModel::ColRating, em * 6);
-    header->resizeSection(RecordingModel::ColLength, em * 4);
+    header->resizeSection(RecordingModel::ColRating, RatingDelegate::widthNeeded(m_table->fontMetrics()) + 4);
+    header->resizeSection(RecordingModel::ColLength, em * 5);
     header->resizeSection(RecordingModel::ColRecorded, em * 10);
     header->resizeSection(RecordingModel::ColKey, em * 7);
     header->resizeSection(RecordingModel::ColBpm, em * 3);
@@ -124,10 +131,11 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
 
     m_detail = new DetailPanel;
     m_player = new PlayerBar;
-    m_prober = new DurationProber(this);
+    m_analyzer = new WaveformAnalyzer(this);
 
     // --- layout ---
     m_splitter = new QSplitter(Qt::Horizontal);
+    m_splitter->setHandleWidth(1);
     m_splitter->addWidget(buildSidebar());
     m_splitter->addWidget(m_table);
     m_splitter->addWidget(m_detail);
@@ -136,17 +144,13 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     m_splitter->setStretchFactor(1, 1);
     m_splitter->setStretchFactor(2, 0);
     m_splitter->setCollapsible(1, false);
-    m_splitter->setSizes({210, 820, 340});
+    m_splitter->setSizes({220, 820, 360});
 
     auto *main = new QWidget;
     auto *mainLayout = new QVBoxLayout(main);
     mainLayout->setContentsMargins(0, 0, 0, 0);
     mainLayout->setSpacing(0);
     mainLayout->addWidget(m_splitter, 1);
-    auto *line = new QFrame;
-    line->setFrameShape(QFrame::HLine);
-    line->setFrameShadow(QFrame::Sunken);
-    mainLayout->addWidget(line);
     mainLayout->addWidget(m_player);
 
     m_stack = new QStackedWidget;
@@ -177,6 +181,25 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     connect(m_table, &RecordingTable::togglePlayRequested, this, &MainWindow::togglePlay);
     connect(m_table, &RecordingTable::playFromStartRequested, this, &MainWindow::playCurrent);
     connect(m_table, &RecordingTable::seekRequested, m_player, &PlayerBar::seekBy);
+    connect(m_table, &RecordingTable::waveformClicked, this, [this](const QModelIndex &idx, double f) {
+        const QModelIndex si = m_proxy->mapToSource(idx);
+        if (si.isValid())
+            playAt(m_model->at(si.row()), f);
+    });
+    connect(m_table, &RecordingTable::ratingClicked, this, [this](const QModelIndex &idx, int stars) {
+        const QModelIndex si = m_proxy->mapToSource(idx);
+        if (!si.isValid())
+            return;
+        m_detail->flush();
+        Recording r = m_model->at(si.row());
+        r.rating = (stars == r.rating) ? 0 : stars; // clicking the current rating clears it
+        if (!m_db.save(r))
+            statusBar()->showMessage(tr("Couldn't save changes to %1").arg(m_db.filePath()), 8000);
+        m_model->updateRecording(r);
+        const Recording *cur = currentRecording();
+        if (cur && cur->fingerprint == r.fingerprint)
+            m_detail->setRecording(cur);
+    });
     connect(m_table, &RecordingTable::rateRequested, this, [this](int n) {
         applyToSelection([n](Recording &r) { r.rating = n; });
     });
@@ -186,11 +209,23 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     connect(m_detail, &DetailPanel::edited, this, &MainWindow::onDetailEdited);
     connect(m_detail, &DetailPanel::playRequested, this, &MainWindow::playCurrent);
     connect(m_detail, &DetailPanel::showInFolderRequested, this, &MainWindow::showInFolder);
+    connect(m_detail, &DetailPanel::seekRequested, this, [this](double f) {
+        if (const Recording *r = currentRecording())
+            playAt(*r, f);
+    });
 
     connect(m_player, &PlayerBar::togglePlayRequested, this, &MainWindow::togglePlay);
     connect(m_player, &PlayerBar::durationKnown, this, &MainWindow::onDurationFound);
     connect(m_player, &PlayerBar::errorMessage, this, [this](const QString &m) { statusBar()->showMessage(m, 6000); });
-    connect(m_prober, &DurationProber::durationFound, this, &MainWindow::onDurationFound);
+    connect(m_player, &PlayerBar::progressChanged, this, [this](const QString &fp, double p) {
+        m_model->setPlaybackProgress(p);
+        m_detail->setPlaybackProgress(fp, p);
+    });
+    connect(m_analyzer, &WaveformAnalyzer::analysed, this, &MainWindow::onAnalysed);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        if (Theme::mode() == Theme::System)
+            setTheme(Theme::System);
+    });
 
     for (auto sig : {&QAbstractItemModel::rowsInserted, &QAbstractItemModel::rowsRemoved})
         connect(m_proxy, sig, this, &MainWindow::updateCountLabel);
@@ -205,6 +240,8 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     addShortcut(QKeySequence(Qt::Key_F2), [this] { m_detail->focusTitle(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_T), [this] { m_detail->focusTagInput(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), [this] { addTagToSelection(); });
+    addShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D),
+                [this] { setTheme(Theme::isDark() ? Theme::Light : Theme::Dark); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), [this] { m_table->setFocus(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_P), [this] { togglePlay(); });
     addShortcut(QKeySequence(Qt::Key_Escape), [this] {
@@ -213,7 +250,8 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
         m_table->setFocus();
     });
 
-    resize(1400, 820);
+    resize(1440, 860);
+    refreshIcons();
     restoreSettings(initialDir);
 }
 
@@ -222,7 +260,12 @@ QWidget *MainWindow::buildWelcome()
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
     v->addStretch(2);
+    m_welcomeIcon = new QLabel;
+    m_welcomeIcon->setAlignment(Qt::AlignCenter);
+    v->addWidget(m_welcomeIcon);
+    v->addSpacing(8);
     auto *title = new QLabel(tr("Music Idea Tagger"));
+    title->setObjectName(QStringLiteral("welcomeTitle"));
     QFont tf = title->font();
     tf.setPointSizeF(tf.pointSizeF() * 2.0);
     tf.setBold(true);
@@ -236,10 +279,12 @@ QWidget *MainWindow::buildWelcome()
     text->setAlignment(Qt::AlignCenter);
     text->setTextFormat(Qt::RichText);
     text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    text->setObjectName(QStringLiteral("muted"));
     v->addWidget(text);
-    v->addSpacing(16);
-    auto *button = new QPushButton(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Choose recordings folder…"));
-    button->setMinimumHeight(40);
+    v->addSpacing(20);
+    auto *button = new QPushButton(tr("Choose recordings folder…"));
+    button->setObjectName(QStringLiteral("primaryButton"));
+    button->setCursor(Qt::PointingHandCursor);
     connect(button, &QPushButton::clicked, this, &MainWindow::chooseFolder);
     auto *row = new QHBoxLayout;
     row->addStretch();
@@ -253,8 +298,11 @@ QWidget *MainWindow::buildWelcome()
 QWidget *MainWindow::buildSidebar()
 {
     auto *w = new QWidget;
+    w->setObjectName(QStringLiteral("sidebar"));
+    w->setAttribute(Qt::WA_StyledBackground);
+    w->setMinimumWidth(170);
     auto *v = new QVBoxLayout(w);
-    v->setContentsMargins(6, 0, 0, 6);
+    v->setContentsMargins(0, 0, 0, 8);
     v->setSpacing(0);
 
     v->addWidget(sectionLabel(tr("Show")));
@@ -293,7 +341,7 @@ QWidget *MainWindow::buildSidebar()
     tagHeader->addWidget(sectionLabel(tr("Tags")));
     tagHeader->addStretch();
     auto *clearTags = new QPushButton(tr("clear"));
-    clearTags->setFlat(true);
+    clearTags->setObjectName(QStringLiteral("linkButton"));
     clearTags->setCursor(Qt::PointingHandCursor);
     clearTags->setToolTip(tr("Untick all tag filters"));
     tagHeader->addWidget(clearTags);
@@ -327,13 +375,14 @@ void MainWindow::buildToolbar()
     tb->setObjectName(QStringLiteral("mainToolbar"));
     tb->setMovable(false);
     tb->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    tb->setIconSize(QSize(18, 18));
 
-    QAction *open = tb->addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Open folder…"));
+    QAction *open = m_openAction = tb->addAction(tr("Open folder…"));
     open->setShortcut(QKeySequence::Open);
     open->setToolTip(tr("Choose the folder of recordings (Ctrl+O)"));
     connect(open, &QAction::triggered, this, &MainWindow::chooseFolder);
 
-    QAction *rescan = tb->addAction(style()->standardIcon(QStyle::SP_BrowserReload), tr("Rescan"));
+    QAction *rescan = m_rescanAction = tb->addAction(tr("Rescan"));
     rescan->setShortcut(QKeySequence::Refresh);
     rescan->setToolTip(tr("Look for new or changed recordings (F5)"));
     connect(rescan, &QAction::triggered, this, &MainWindow::startScan);
@@ -343,6 +392,8 @@ void MainWindow::buildToolbar()
     tb->addWidget(spacer);
 
     m_search = new QLineEdit;
+    m_search->setObjectName(QStringLiteral("search"));
+    m_searchIcon = m_search->addAction(QIcon(), QLineEdit::LeadingPosition);
     m_search->setPlaceholderText(tr("Search titles, tags, notes, keys…  (Ctrl+F)"));
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumWidth(180);
@@ -359,22 +410,85 @@ void MainWindow::buildToolbar()
             m_table->setCurrentIndex(m_proxy->index(0, 0));
     });
 
-    QAction *help = tb->addAction(style()->standardIcon(QStyle::SP_MessageBoxQuestion), tr("Shortcuts"));
+    tb->addSeparator();
+    m_themeButton = new QToolButton;
+    m_themeButton->setToolTip(tr("Appearance (Ctrl+Shift+D toggles light/dark)"));
+    m_themeButton->setPopupMode(QToolButton::InstantPopup);
+    auto *themeMenu = new QMenu(m_themeButton);
+    auto *themeGroup = new QActionGroup(themeMenu);
+    const QList<QPair<QString, Theme::Mode>> modes = {
+        {tr("Match system"), Theme::System}, {tr("Light"), Theme::Light}, {tr("Dark"), Theme::Dark}};
+    for (const auto &[name, mode] : modes) {
+        QAction *a = themeMenu->addAction(name);
+        a->setCheckable(true);
+        a->setData(int(mode));
+        themeGroup->addAction(a);
+        m_themeActions << a;
+        connect(a, &QAction::triggered, this, [this, mode] { setTheme(mode); });
+    }
+    m_themeButton->setMenu(themeMenu);
+    tb->addWidget(m_themeButton);
+
+    QAction *help = m_helpAction = tb->addAction(tr("Shortcuts"));
+    help->setToolTip(tr("Keyboard shortcuts (F1)"));
     help->setShortcut(QKeySequence::HelpContents);
     connect(help, &QAction::triggered, this, &MainWindow::showShortcuts);
+    if (auto *b = qobject_cast<QToolButton *>(tb->widgetForAction(help)))
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    if (auto *b = qobject_cast<QToolButton *>(tb->widgetForAction(rescan)))
+        b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+}
+
+void MainWindow::refreshIcons()
+{
+    const QColor fg = palette().color(QPalette::ButtonText);
+    if (m_openAction) {
+        m_openAction->setIcon(Icons::icon(Icons::Folder, fg));
+        m_rescanAction->setIcon(Icons::icon(Icons::Refresh, fg));
+        m_helpAction->setIcon(Icons::icon(Icons::Help, fg));
+        m_searchIcon->setIcon(Icons::icon(Icons::Search, palette().color(QPalette::PlaceholderText)));
+        m_themeButton->setIcon(Icons::icon(Icons::Contrast, fg));
+    }
+    setWindowIcon(Icons::icon(Icons::Music, Theme::accent()));
+    if (m_welcomeIcon)
+        m_welcomeIcon->setPixmap(Icons::icon(Icons::Music, Theme::accent()).pixmap(64, 64));
+}
+
+void MainWindow::changeEvent(QEvent *e)
+{
+    if (e->type() == QEvent::PaletteChange)
+        refreshIcons();
+    QMainWindow::changeEvent(e);
+}
+
+void MainWindow::setTheme(Theme::Mode mode)
+{
+    Theme::apply(mode);
+    for (QAction *a : std::as_const(m_themeActions))
+        a->setChecked(a->data().toInt() == int(mode));
+    { QSettings s = appSettings(); s.setValue(QStringLiteral("ui/theme"), int(mode)); }
+    refreshIcons();
+    refreshSidebar(); // tag dot colours follow the theme
+    m_table->viewport()->update();
 }
 
 void MainWindow::restoreSettings(const QString &initialDir)
 {
-    QSettings s = settings();
+    QSettings s = appSettings();
     if (s.contains(QStringLiteral("window/geometry")))
         restoreGeometry(s.value(QStringLiteral("window/geometry")).toByteArray());
     if (s.contains(QStringLiteral("window/splitter")))
         m_splitter->restoreState(s.value(QStringLiteral("window/splitter")).toByteArray());
-    if (s.contains(QStringLiteral("window/header"))) {
+    for (QAction *a : std::as_const(m_themeActions))
+        a->setChecked(a->data().toInt() == int(Theme::mode()));
+    if (s.contains(QStringLiteral("window/header2"))) {
         QHeaderView *h = m_table->horizontalHeader();
-        h->restoreState(s.value(QStringLiteral("window/header")).toByteArray());
+        h->restoreState(s.value(QStringLiteral("window/header2")).toByteArray());
         m_table->sortByColumn(h->sortIndicatorSection(), h->sortIndicatorOrder());
+        // Older layouts made the Rating column too narrow for clickable stars.
+        const int need = RatingDelegate::widthNeeded(m_table->fontMetrics()) + 4;
+        if (h->sectionSize(RecordingModel::ColRating) < need)
+            h->resizeSection(RecordingModel::ColRating, need);
     }
     m_player->setVolume(s.value(QStringLiteral("player/volume"), 80).toInt());
     m_player->setAutoplay(s.value(QStringLiteral("player/autoplay"), false).toBool());
@@ -388,7 +502,7 @@ void MainWindow::restoreSettings(const QString &initialDir)
 
 void MainWindow::saveSettings()
 {
-    QSettings s = settings();
+    QSettings s = appSettings();
     s.setValue(QStringLiteral("window/geometry"), saveGeometry());
     s.setValue(QStringLiteral("window/splitter"), m_splitter->saveState());
     s.setValue(QStringLiteral("window/header"), m_table->horizontalHeader()->saveState());
@@ -425,7 +539,7 @@ void MainWindow::setRoot(const QString &dir)
     m_detail->flush();
     m_root = abs;
     setWindowTitle(QDir::toNativeSeparators(abs));
-    { QSettings s = settings(); s.setValue(QStringLiteral("library/root"), m_root); }
+    { QSettings s = appSettings(); s.setValue(QStringLiteral("library/root"), m_root); }
     m_model->setRecordings({});
     m_stack->setCurrentIndex(1);
     startScan();
@@ -471,20 +585,15 @@ void MainWindow::onScanFinished()
         if (!scannedFps.contains(m.fingerprint) && !m.path.isEmpty() && m.hasMetadata())
             orphanByPath.insert(m.path, m.fingerprint);
 
-    QList<DurationProber::Item> toProbe;
-    QSet<QString> queued;
     for (Recording &r : res.recordings) {
         auto it = meta.constFind(r.fingerprint);
         if (it != meta.cend()) {
             r.copyMetadataFrom(*it);
             r.durationMs = it->durationMs;
+            r.waveform = it->waveform;
         } else if (orphanByPath.contains(r.path)) {
             r.copyMetadataFrom(meta.value(orphanByPath.take(r.path)));
             m_db.save(r);
-        }
-        if (r.durationMs < 0 && !queued.contains(r.fingerprint)) {
-            queued.insert(r.fingerprint);
-            toProbe.append({r.fingerprint, r.path});
         }
     }
     const int found = int(res.recordings.size());
@@ -506,8 +615,22 @@ void MainWindow::onScanFinished()
         m_detail->setRecording(nullptr);
     m_suppressAutoplay = false;
 
-    m_prober->clear();
-    m_prober->enqueue(toProbe);
+    // Analyse waveforms in the order they're shown, so the top of the list fills in first.
+    QList<WaveformAnalyzer::Item> toAnalyse;
+    QSet<QString> queued;
+    auto consider = [&](int srcRow) {
+        const Recording &r = m_model->at(srcRow);
+        if ((r.waveform.isEmpty() || r.durationMs < 0) && !queued.contains(r.fingerprint)) {
+            queued.insert(r.fingerprint);
+            toAnalyse.append({r.fingerprint, r.path});
+        }
+    };
+    for (int i = 0; i < m_proxy->rowCount(); ++i)
+        consider(m_proxy->mapToSource(m_proxy->index(i, 0)).row());
+    for (int i = 0; i < m_model->rowCount(); ++i)
+        consider(i);
+    m_analyzer->clear();
+    m_analyzer->enqueue(toAnalyse);
 
     if (!m_fsWatcher->directories().isEmpty())
         m_fsWatcher->removePaths(m_fsWatcher->directories());
@@ -603,8 +726,6 @@ void MainWindow::applyToSelection(const std::function<void(Recording &)> &fn)
 
 void MainWindow::onDurationFound(const QString &fp, qint64 ms)
 {
-    if (m_prober->pending() == 0)
-        updateCountLabel();
     const int row = m_model->rowOf(fp);
     if (row < 0)
         return;
@@ -613,6 +734,21 @@ void MainWindow::onDurationFound(const QString &fp, qint64 ms)
     m_model->setDuration(fp, ms);
     m_db.saveDuration(fp, m_model->at(row).path, ms);
     m_detail->refreshFacts(m_model->at(row));
+}
+
+void MainWindow::onAnalysed(const QString &fp, qint64 ms, const QByteArray &peaks)
+{
+    updateCountLabel();
+    const int row = m_model->rowOf(fp);
+    if (row < 0)
+        return;
+    const QByteArray waveform = peaks.isEmpty() ? QByteArray(1, '\0') : peaks; // 1 byte = undecodable
+    if (ms <= 0)
+        ms = qMax<qint64>(0, m_model->at(row).durationMs);
+    m_model->setAnalysis(fp, ms, waveform);
+    m_db.saveAnalysis(fp, m_model->at(row).path, ms, waveform);
+    m_detail->refreshFacts(m_model->at(row));
+    m_player->setWaveform(fp, waveform);
 }
 
 // ---------------------------------------------------------------- sidebar
@@ -678,6 +814,8 @@ void MainWindow::refreshSidebar()
     for (auto it = tagCounts.cbegin(); it != tagCounts.cend(); ++it)
         addTag(it.key(), it.key(), it.value(), Meta::dotIcon(Meta::tagColor(it.key())));
     m_tagList->blockSignals(false);
+    fitListHeight(m_statusList);
+    fitListHeight(m_colorList);
 
     applyTagFilterFromList();
     m_detail->setKnownTags(tagCounts.keys());
@@ -695,18 +833,29 @@ void MainWindow::applyTagFilterFromList()
 void MainWindow::updateCountLabel()
 {
     QString text = tr("%1 of %2 shown").arg(m_proxy->rowCount()).arg(m_model->rowCount());
-    if (m_prober->pending() > 0)
-        text += tr("  ·  reading lengths…");
+    if (const int n = m_analyzer->pending())
+        text = tr("Drawing waveforms… %1 left").arg(n) + QStringLiteral("   ·   ") + text;
     m_countLabel->setText(text);
     m_countLabel->setToolTip(tr("Metadata: %1").arg(QDir::toNativeSeparators(m_db.filePath())));
 }
 
 // ---------------------------------------------------------------- playback
 
-void MainWindow::playRecording(const Recording &r)
+void MainWindow::playRecording(const Recording &r, double startFraction)
 {
-    m_player->play(r.path, r.displayTitle(), r.fingerprint);
+    m_player->play(r.path, r.displayTitle(), r.fingerprint, r.waveform, startFraction);
     m_model->setPlaying(r.fingerprint);
+}
+
+void MainWindow::playAt(const Recording &r, double fraction)
+{
+    if (r.fingerprint == m_player->currentFingerprint()) {
+        m_player->seekToFraction(fraction);
+        if (!m_player->isPlaying())
+            m_player->togglePlay();
+    } else {
+        playRecording(r, fraction);
+    }
 }
 
 void MainWindow::playCurrent()
@@ -741,7 +890,8 @@ void MainWindow::showContextMenu(const QPoint &pos)
         return;
 
     QMenu menu(this);
-    menu.addAction(style()->standardIcon(QStyle::SP_MediaPlay), tr("Play"), this, &MainWindow::playCurrent);
+    const QColor fg = palette().color(QPalette::Text);
+    menu.addAction(Icons::icon(Icons::Play, fg), tr("Play"), this, &MainWindow::playCurrent);
     menu.addSeparator();
 
     QMenu *status = menu.addMenu(tr("Status"));
@@ -781,7 +931,7 @@ void MainWindow::showContextMenu(const QPoint &pos)
         if (const Recording *r = currentRecording()) {
             const QString path = r->path;
             menu.addSeparator();
-            menu.addAction(style()->standardIcon(QStyle::SP_DirOpenIcon), tr("Show in folder"), this,
+            menu.addAction(Icons::icon(Icons::Folder, fg), tr("Show in folder"), this,
                            [this, path] { showInFolder(path); });
             menu.addAction(tr("Copy file path"), this, [path] { QApplication::clipboard()->setText(path); });
         }
@@ -847,6 +997,7 @@ void MainWindow::showShortcuts()
         "<tr><td><b>Space</b></td><td>Play / pause</td></tr>"
         "<tr><td><b>Enter</b>, double-click</td><td>Play selected from the start</td></tr>"
         "<tr><td><b>← / →</b></td><td>Seek back / forward 5 s</td></tr>"
+        "<tr><td><b>Click a waveform</b></td><td>Play from that point</td></tr>"
         "<tr><td><b>0 – 5</b></td><td>Rate the selected recording(s)</td></tr>"
         "<tr><td><b>F2</b></td><td>Edit title</td></tr>"
         "<tr><td><b>Ctrl+T</b></td><td>Add a tag to the current recording</td></tr>"
@@ -854,6 +1005,7 @@ void MainWindow::showShortcuts()
         "<tr><td><b>Ctrl+F</b></td><td>Search &nbsp; (<b>Enter</b> jumps to the list, <b>Esc</b> clears)</td></tr>"
         "<tr><td><b>Ctrl+L</b></td><td>Back to the list</td></tr>"
         "<tr><td><b>Ctrl+O</b> / <b>F5</b></td><td>Open folder / rescan</td></tr>"
+        "<tr><td><b>Ctrl+Shift+D</b></td><td>Toggle light / dark</td></tr>"
         "</table><p>Metadata is stored in:<br><code>%1</code></p>")
                     .arg(QDir::toNativeSeparators(m_db.filePath()).toHtmlEscaped()));
     box.exec();

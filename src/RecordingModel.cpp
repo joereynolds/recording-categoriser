@@ -3,6 +3,8 @@
 #include <QBrush>
 #include <QFont>
 
+#include "Theme.h"
+
 RecordingModel::RecordingModel(QObject *parent) : QAbstractTableModel(parent) {}
 
 int RecordingModel::rowCount(const QModelIndex &parent) const
@@ -21,6 +23,7 @@ QVariant RecordingModel::headerData(int section, Qt::Orientation o, int role) co
         return {};
     switch (section) {
     case ColTitle:    return tr("Title");
+    case ColWaveform: return tr("Waveform");
     case ColStatus:   return tr("Status");
     case ColTags:     return tr("Tags");
     case ColRating:   return tr("Rating");
@@ -62,7 +65,7 @@ QVariant RecordingModel::data(const QModelIndex &index, int role) const
     case Qt::BackgroundRole:
         if (r.color > 0) {
             QColor c = Meta::colorValue(r.color);
-            c.setAlpha(50);
+            c.setAlpha(Theme::isDark() ? 60 : 48);
             return QBrush(c);
         }
         break;
@@ -92,10 +95,13 @@ QVariant RecordingModel::data(const QModelIndex &index, int role) const
             return r.notes;
         if (col == ColFile || col == ColTitle)
             return r.path;
+        if (col == ColWaveform)
+            return tr("Click to play from here");
         break;
     case SortRole:
         switch (col) {
         case ColTitle:    return r.displayTitle().toLower();
+        case ColWaveform: return r.durationMs;
         case ColStatus:   return r.status;
         case ColTags:     return r.tags.join(' ');
         case ColRating:   return r.rating;
@@ -128,6 +134,14 @@ QVariant RecordingModel::data(const QModelIndex &index, int role) const
     }
     case FingerprintRole:
         return r.fingerprint;
+    case WaveformRole:
+        return r.waveform;
+    case ProgressRole:
+        return (!m_playingFp.isEmpty() && r.fingerprint == m_playingFp) ? m_progress : -1.0;
+    case ColorLabelRole:
+        return r.color;
+    case StatusRole:
+        return r.status;
     }
     return {};
 }
@@ -169,10 +183,28 @@ void RecordingModel::setDuration(const QString &fingerprint, qint64 ms)
     }
 }
 
+void RecordingModel::setAnalysis(const QString &fingerprint, qint64 ms, const QByteArray &waveform)
+{
+    for (int row : m_rowsByFp.value(fingerprint)) {
+        m_items[row].durationMs = ms;
+        m_items[row].waveform = waveform;
+        emit dataChanged(index(row, ColWaveform), index(row, ColLength));
+    }
+}
+
+void RecordingModel::setPlaybackProgress(double progress)
+{
+    m_progress = progress;
+    for (int row : m_rowsByFp.value(m_playingFp))
+        emit dataChanged(index(row, ColWaveform), index(row, ColWaveform), {ProgressRole});
+}
+
 void RecordingModel::setPlaying(const QString &fingerprint)
 {
     const QString old = m_playingFp;
     m_playingFp = fingerprint;
+    if (fingerprint != old)
+        m_progress = 0;
     if (!old.isEmpty())
         emitRowChanged(old);
     if (!fingerprint.isEmpty() && fingerprint != old)
