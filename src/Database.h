@@ -15,6 +15,7 @@ public:
     // Keyed by fingerprint. Recording::path holds the last known path.
     QHash<QString, Recording> loadAll() const;
     bool save(const Recording &r);
+    bool updatePath(const QString &fingerprint, const QString &path);
     bool saveDuration(const QString &fingerprint, const QString &path, qint64 ms);
     bool saveAnalysis(const QString &fingerprint, const QString &path, qint64 ms, const QByteArray &waveform);
 

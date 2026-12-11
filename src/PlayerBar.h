@@ -19,6 +19,7 @@ public:
     void play(const QString &path, const QString &title, const QString &fingerprint,
               const QByteArray &waveform, double startFraction = 0);
     void setWaveform(const QString &fingerprint, const QByteArray &waveform);
+    void unload(); // stop and forget the current file (e.g. it was deleted)
     void togglePlay();
     void stop();
     void seekBy(qint64 ms);

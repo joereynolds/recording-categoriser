@@ -18,6 +18,8 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileSystemWatcher>
@@ -55,6 +57,38 @@ QLabel *sectionLabel(const QString &text)
     f.setLetterSpacing(QFont::AbsoluteSpacing, 0.8);
     l->setFont(f);
     return l;
+}
+
+// Characters that are awkward or illegal in file names on common systems
+// (recordings often get synced to phones and other computers).
+QString safeFileBase(const QString &text)
+{
+    QString s;
+    static const QString separators = QStringLiteral("/\\:");
+    static const QString dropped = QStringLiteral("*?\"<>|");
+    for (const QChar c : text) {
+        if (separators.contains(c))
+            s += QStringLiteral(" - ");
+        else if (!dropped.contains(c) && c.unicode() >= 32)
+            s += c;
+    }
+    s = s.simplified();
+    while (s.endsWith(QLatin1Char('-')))
+        s = s.chopped(1).trimmed();
+    while (s.endsWith(QLatin1Char('.')) || s.endsWith(QLatin1Char(' ')))
+        s.chop(1);
+    while (s.startsWith(QLatin1Char('.')))
+        s.remove(0, 1);
+    return s.left(200);
+}
+
+// A free path in `dir` for `base`.`suffix`, adding " (2)", " (3)"… if taken.
+QString uniquePath(const QDir &dir, const QString &base, const QString &suffix, const QString &except)
+{
+    QString candidate = dir.filePath(base + '.' + suffix);
+    for (int n = 2; QFileInfo::exists(candidate) && candidate != except; ++n)
+        candidate = dir.filePath(QStringLiteral("%1 (%2).%3").arg(base).arg(n).arg(suffix));
+    return candidate;
 }
 
 QListWidget *sidebarList()
@@ -209,6 +243,8 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     connect(m_detail, &DetailPanel::edited, this, &MainWindow::onDetailEdited);
     connect(m_detail, &DetailPanel::playRequested, this, &MainWindow::playCurrent);
     connect(m_detail, &DetailPanel::showInFolderRequested, this, &MainWindow::showInFolder);
+    connect(m_detail, &DetailPanel::renameRequested, this, &MainWindow::renameCurrentFile);
+    connect(m_detail, &DetailPanel::deleteRequested, this, &MainWindow::deleteSelection);
     connect(m_detail, &DetailPanel::seekRequested, this, [this](double f) {
         if (const Recording *r = currentRecording())
             playAt(*r, f);
@@ -240,6 +276,12 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     addShortcut(QKeySequence(Qt::Key_F2), [this] { m_detail->focusTitle(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_T), [this] { m_detail->focusTagInput(); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), [this] { addTagToSelection(); });
+    addShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F2), [this] { renameCurrentFile(); });
+    {
+        auto *del = new QShortcut(QKeySequence::Delete, m_table);
+        del->setContext(Qt::WidgetShortcut);
+        connect(del, &QShortcut::activated, this, &MainWindow::deleteSelection);
+    }
     addShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D),
                 [this] { setTheme(Theme::isDark() ? Theme::Light : Theme::Dark); });
     addShortcut(QKeySequence(Qt::CTRL | Qt::Key_L), [this] { m_table->setFocus(); });
@@ -640,7 +682,7 @@ void MainWindow::onScanFinished()
     refreshSidebar();
     updateCountLabel();
     statusBar()->showMessage(found == 0 ? tr("No audio files found in %1").arg(QDir::toNativeSeparators(m_root))
-                                        : tr("Found %n recording(s)", nullptr, found),
+                                        : (found == 1 ? tr("Found 1 recording") : tr("Found %1 recordings").arg(found)),
                              5000);
 
     if (m_rescanPending) {
@@ -927,18 +969,28 @@ void MainWindow::showContextMenu(const QPoint &pos)
                               [this, t] { applyToSelection([t](Recording &r) { r.tags.removeAll(t); }); });
     }
 
-    if (fps.size() == 1) {
-        if (const Recording *r = currentRecording()) {
-            const QString path = r->path;
-            menu.addSeparator();
-            menu.addAction(Icons::icon(Icons::Folder, fg), tr("Show in folder"), this,
-                           [this, path] { showInFolder(path); });
-            menu.addAction(tr("Copy file path"), this, [path] { QApplication::clipboard()->setText(path); });
-        }
-    } else {
-        menu.addSeparator();
-        menu.addAction(tr("%1 recordings selected").arg(fps.size()))->setEnabled(false);
+    const QList<Recording> recs = selectedRecordings();
+    menu.addSeparator();
+    if (recs.size() == 1) {
+        const QString path = recs.first().path;
+        menu.addAction(Icons::icon(Icons::Folder, fg), tr("Show in folder"), this,
+                       [this, path] { showInFolder(path); });
+        menu.addAction(tr("Copy file path"), this, [path] { QApplication::clipboard()->setText(path); });
+        menu.addAction(Icons::icon(Icons::Pencil, fg), tr("Rename file…"), QKeySequence(Qt::SHIFT | Qt::Key_F2),
+                       this, &MainWindow::renameCurrentFile);
     }
+    int titled = 0;
+    for (const Recording &r : recs)
+        if (!safeFileBase(r.title).isEmpty() && safeFileBase(r.title) != QFileInfo(r.fileName).completeBaseName())
+            ++titled;
+    if (titled > 0)
+        menu.addAction(recs.size() == 1 ? tr("Rename file to match title")
+                                        : tr("Rename %1 files to match titles…").arg(titled),
+                       this, &MainWindow::renameSelectionToTitles);
+    menu.addSeparator();
+    menu.addAction(Icons::icon(Icons::Trash, QColor(214, 96, 96)),
+                   recs.size() == 1 ? tr("Move to Trash…") : tr("Move %1 recordings to Trash…").arg(recs.size()),
+                   QKeySequence::Delete, this, &MainWindow::deleteSelection);
     menu.exec(m_table->viewport()->mapToGlobal(pos));
 }
 
@@ -1003,10 +1055,243 @@ void MainWindow::showShortcuts()
         "<tr><td><b>Ctrl+T</b></td><td>Add a tag to the current recording</td></tr>"
         "<tr><td><b>Right-click</b></td><td>Bulk status / colour / rating / tags on the selection</td></tr>"
         "<tr><td><b>Ctrl+F</b></td><td>Search &nbsp; (<b>Enter</b> jumps to the list, <b>Esc</b> clears)</td></tr>"
+        "<tr><td><b>Shift+F2</b></td><td>Rename the file on disk</td></tr>"
+        "<tr><td><b>Delete</b></td><td>Move the selection to the Trash</td></tr>"
         "<tr><td><b>Ctrl+L</b></td><td>Back to the list</td></tr>"
         "<tr><td><b>Ctrl+O</b> / <b>F5</b></td><td>Open folder / rescan</td></tr>"
         "<tr><td><b>Ctrl+Shift+D</b></td><td>Toggle light / dark</td></tr>"
         "</table><p>Metadata is stored in:<br><code>%1</code></p>")
                     .arg(QDir::toNativeSeparators(m_db.filePath()).toHtmlEscaped()));
     box.exec();
+}
+
+// ---------------------------------------------------------------- file management
+
+QList<Recording> MainWindow::selectedRecordings() const
+{
+    QList<Recording> out;
+    QSet<int> seen;
+    for (const QModelIndex &idx : m_table->selectionModel()->selectedRows()) {
+        const int row = m_proxy->mapToSource(idx).row();
+        if (row >= 0 && !seen.contains(row)) {
+            seen.insert(row);
+            out << m_model->at(row);
+        }
+    }
+    if (out.isEmpty())
+        if (const Recording *r = currentRecording())
+            out << *r;
+    return out;
+}
+
+bool MainWindow::renameOnDisk(int row, const QString &newPath, QString *error)
+{
+    const Recording r = m_model->at(row);
+    if (newPath == r.path)
+        return true;
+    QFile file(r.path);
+    if (!file.rename(newPath)) {
+        if (error)
+            *error = file.errorString();
+        return false;
+    }
+    m_model->setFilePath(row, newPath);
+    m_db.updatePath(r.fingerprint, newPath);
+    m_fpCache.clear(); // keyed by path; the next scan rebuilds it
+    return true;
+}
+
+void MainWindow::renameCurrentFile()
+{
+    const Recording *cur = currentRecording();
+    if (!cur)
+        return;
+    m_detail->flush();
+    const Recording r = *cur;
+    const int row = m_model->rowOfPath(r.path);
+    const QFileInfo fi(r.path);
+    const QString suffix = fi.suffix();
+
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("Rename file"));
+    auto *v = new QVBoxLayout(&dlg);
+    auto *intro = new QLabel(tr("Renames the file on disk. Tags, ratings and notes stay with it."));
+    intro->setWordWrap(true);
+    v->addWidget(intro);
+    auto *row1 = new QHBoxLayout;
+    auto *edit = new QLineEdit(fi.completeBaseName());
+    edit->setMinimumWidth(360);
+    edit->selectAll();
+    row1->addWidget(edit, 1);
+    row1->addWidget(new QLabel('.' + suffix));
+    v->addLayout(row1);
+    auto *useTitle = new QPushButton(tr("Use title: “%1”").arg(safeFileBase(r.title)));
+    useTitle->setVisible(!safeFileBase(r.title).isEmpty());
+    connect(useTitle, &QPushButton::clicked, edit, [edit, &r] { edit->setText(safeFileBase(r.title)); });
+    v->addWidget(useTitle, 0, Qt::AlignLeft);
+    auto *problem = new QLabel;
+    problem->setStyleSheet(QStringLiteral("color: #d06a6a"));
+    problem->hide();
+    v->addWidget(problem);
+    auto *box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    box->button(QDialogButtonBox::Ok)->setText(tr("Rename"));
+    v->addWidget(box);
+    connect(box, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    QString target;
+    auto validate = [&]() -> QString {
+        const QString base = edit->text().trimmed();
+        if (base.isEmpty())
+            return tr("The name can't be empty.");
+        if (base.contains(QLatin1Char('/')) || base.contains(QChar(0)))
+            return tr("The name can't contain “/”.");
+        if (base == QLatin1String(".") || base == QLatin1String(".."))
+            return tr("That name isn't allowed.");
+        target = fi.dir().filePath(base + '.' + suffix);
+        if (target != r.path && QFileInfo::exists(target))
+            return tr("There's already a file called “%1” in this folder.").arg(base + '.' + suffix);
+        return {};
+    };
+    connect(edit, &QLineEdit::textChanged, &dlg, [&] {
+        const QString why = validate();
+        problem->setText(why);
+        problem->setVisible(!why.isEmpty());
+        box->button(QDialogButtonBox::Ok)->setEnabled(why.isEmpty());
+    });
+    connect(box, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (validate().isEmpty())
+            dlg.accept();
+    });
+    if (dlg.exec() != QDialog::Accepted || target == r.path)
+        return;
+
+    QString error;
+    if (!renameOnDisk(row, target, &error)) {
+        QMessageBox::warning(this, tr("Couldn't rename"),
+                             tr("Couldn't rename “%1”:\n%2").arg(r.fileName, error));
+        return;
+    }
+    if (const Recording *now = currentRecording())
+        m_detail->setRecording(now);
+    statusBar()->showMessage(tr("Renamed to %1").arg(QFileInfo(target).fileName()), 4000);
+}
+
+void MainWindow::renameSelectionToTitles()
+{
+    m_detail->flush();
+    struct Plan { int row; QString from, to; };
+    QList<Plan> plans;
+    QSet<QString> claimed;
+    for (const Recording &r : selectedRecordings()) {
+        const QString base = safeFileBase(r.title);
+        const QFileInfo fi(r.path);
+        if (base.isEmpty() || base == fi.completeBaseName())
+            continue;
+        QString to = uniquePath(fi.dir(), base, fi.suffix(), r.path);
+        for (int n = 2; claimed.contains(to); ++n) // two selected recordings with the same title
+            to = fi.dir().filePath(QStringLiteral("%1 (%2).%3").arg(base).arg(n).arg(fi.suffix()));
+        claimed.insert(to);
+        plans.append({m_model->rowOfPath(r.path), r.fileName, to});
+    }
+    if (plans.isEmpty())
+        return;
+
+    if (plans.size() > 1) {
+        QStringList preview;
+        for (int i = 0; i < plans.size() && i < 8; ++i)
+            preview << QStringLiteral("%1  →  %2").arg(plans[i].from, QFileInfo(plans[i].to).fileName());
+        if (plans.size() > 8)
+            preview << tr("…and %1 more").arg(plans.size() - 8);
+        QMessageBox box(QMessageBox::Question, tr("Rename files"),
+                        tr("Rename %1 files to match their titles?").arg(plans.size()),
+                        QMessageBox::Cancel, this);
+        box.setInformativeText(preview.join('\n'));
+        box.addButton(tr("Rename"), QMessageBox::AcceptRole);
+        if (box.exec() == QMessageBox::Cancel)
+            return;
+    }
+
+    int done = 0;
+    QStringList failed;
+    for (const Plan &p : std::as_const(plans)) {
+        QString error;
+        if (p.row >= 0 && renameOnDisk(p.row, p.to, &error))
+            ++done;
+        else
+            failed << QStringLiteral("%1: %2").arg(p.from, error);
+    }
+    if (const Recording *now = currentRecording())
+        m_detail->setRecording(now);
+    if (!failed.isEmpty())
+        QMessageBox::warning(this, tr("Some files weren't renamed"), failed.join('\n'));
+    statusBar()->showMessage((done == 1 ? tr("Renamed 1 file") : tr("Renamed %1 files").arg(done)), 4000);
+}
+
+void MainWindow::deleteSelection()
+{
+    const QList<Recording> recs = selectedRecordings();
+    if (recs.isEmpty())
+        return;
+    m_detail->flush();
+
+    QStringList names;
+    for (int i = 0; i < recs.size() && i < 8; ++i)
+        names << recs[i].fileName;
+    if (recs.size() > 8)
+        names << tr("…and %1 more").arg(recs.size() - 8);
+    QMessageBox confirm(QMessageBox::Warning, tr("Move to Trash"),
+                        recs.size() == 1 ? tr("Move “%1” to the Trash?").arg(recs.first().displayTitle())
+                                         : tr("Move %1 recordings to the Trash?").arg(recs.size()),
+                        QMessageBox::Cancel, this);
+    confirm.setInformativeText(names.join('\n') + QStringLiteral("\n\n")
+                               + tr("Their tags and notes are kept, so they come back if you restore the files."));
+    QPushButton *trash = confirm.addButton(tr("Move to Trash"), QMessageBox::DestructiveRole);
+    confirm.setDefaultButton(QMessageBox::Cancel);
+    confirm.exec();
+    if (confirm.clickedButton() != trash)
+        return;
+
+    const int oldRow = m_table->currentIndex().row();
+    QSet<QString> removed;
+    QList<Recording> noTrash;
+    for (const Recording &r : recs) {
+        if (r.fingerprint == m_player->currentFingerprint())
+            m_player->unload(); // don't keep playing a file that's gone
+        if (QFile::moveToTrash(r.path))
+            removed.insert(r.path);
+        else if (QFileInfo::exists(r.path))
+            noTrash << r;
+        else
+            removed.insert(r.path); // already gone
+    }
+
+    if (!noTrash.isEmpty()) {
+        const auto answer = QMessageBox::warning(
+            this, tr("No Trash here"),
+            (noTrash.size() == 1 ? tr("1 file couldn't be moved to the Trash") : tr("%1 files couldn't be moved to the Trash").arg(noTrash.size()))
+                + tr(" (this location may not have one).\n\nDelete permanently instead? This can't be undone."),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        QStringList failed;
+        for (const Recording &r : std::as_const(noTrash)) {
+            if (answer == QMessageBox::Yes && QFile::remove(r.path))
+                removed.insert(r.path);
+            else if (answer == QMessageBox::Yes)
+                failed << r.fileName;
+        }
+        if (!failed.isEmpty())
+            QMessageBox::warning(this, tr("Couldn't delete"), failed.join('\n'));
+    }
+
+    if (removed.isEmpty())
+        return;
+    m_model->removePaths(removed);
+    if (m_proxy->rowCount() > 0) { // land on the recording that took its place
+        const int row = qBound(0, oldRow, m_proxy->rowCount() - 1);
+        m_table->setCurrentIndex(m_proxy->index(row, 0));
+    }
+    if (!m_table->currentIndex().isValid())
+        m_detail->setRecording(nullptr);
+    refreshSidebar();
+    updateCountLabel();
+    statusBar()->showMessage((removed.size() == 1 ? tr("Moved 1 recording to the Trash") : tr("Moved %1 recordings to the Trash").arg(removed.size())), 5000);
 }

@@ -1,7 +1,10 @@
 #include "RecordingModel.h"
 
 #include <QBrush>
+#include <QDir>
+#include <QFileInfo>
 #include <QFont>
+#include <QSet>
 
 #include "Theme.h"
 
@@ -150,10 +153,47 @@ void RecordingModel::setRecordings(QVector<Recording> items)
 {
     beginResetModel();
     m_items = std::move(items);
+    rebuildIndex();
+    endResetModel();
+}
+
+void RecordingModel::rebuildIndex()
+{
     m_rowsByFp.clear();
     for (int i = 0; i < m_items.size(); ++i)
         m_rowsByFp[m_items[i].fingerprint].append(i);
-    endResetModel();
+}
+
+int RecordingModel::rowOfPath(const QString &path) const
+{
+    for (int i = 0; i < m_items.size(); ++i)
+        if (m_items[i].path == path)
+            return i;
+    return -1;
+}
+
+void RecordingModel::setFilePath(int row, const QString &path)
+{
+    if (row < 0 || row >= m_items.size())
+        return;
+    Recording &r = m_items[row];
+    const QFileInfo fi(path);
+    // relativeDir is unchanged: renames stay in the same folder.
+    r.path = fi.absoluteFilePath();
+    r.fileName = fi.fileName();
+    emit dataChanged(index(row, 0), index(row, ColCount - 1));
+}
+
+void RecordingModel::removePaths(const QSet<QString> &paths)
+{
+    for (int row = int(m_items.size()) - 1; row >= 0; --row) {
+        if (!paths.contains(m_items[row].path))
+            continue;
+        beginRemoveRows(QModelIndex(), row, row);
+        m_items.removeAt(row);
+        endRemoveRows();
+    }
+    rebuildIndex();
 }
 
 int RecordingModel::rowOf(const QString &fingerprint) const

@@ -31,10 +31,14 @@ public:
     void setDuration(const QString &fingerprint, qint64 ms);
     void setAnalysis(const QString &fingerprint, qint64 ms, const QByteArray &waveform);
     void setPlaying(const QString &fingerprint);
+    int rowOfPath(const QString &path) const;
+    void setFilePath(int row, const QString &path); // after a rename on disk
+    void removePaths(const QSet<QString> &paths);
     void setPlaybackProgress(double progress);
 
 private:
     void emitRowChanged(const QString &fingerprint);
+    void rebuildIndex();
     QVector<Recording> m_items;
     QHash<QString, QList<int>> m_rowsByFp;
     QString m_playingFp;

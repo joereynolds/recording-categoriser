@@ -38,6 +38,15 @@ Ctrl+Shift+D), or let it follow your system setting.
 Waveforms and exact lengths are worked out in the background the first time a
 recording is seen, and cached in the database.
 
+## Managing files
+
+- **Rename** a recording's file from the right-click menu, the detail panel, or
+  Shift+F2. "Use title" turns your title into a safe file name. Select several
+  and choose "Rename files to match titles" to tidy a batch of phone names.
+- **Delete** moves files to the system Trash after asking (Delete key, right-click
+  menu, or the bin button). Tags and notes are kept, so a restored file gets
+  them back. Where there's no Trash, it asks before deleting permanently.
+
 ## Keys (in the list)
 
 | Key | Action |
@@ -49,6 +58,8 @@ recording is seen, and cached in the database.
 | F2 / Ctrl+T | Edit title / add tag |
 | Right-click | Bulk status, colour, rating, tags |
 | Ctrl+F, Ctrl+O, F5 | Search, open folder, rescan |
+| Shift+F2 | Rename file |
+| Delete | Move selection to Trash |
 | Ctrl+Shift+D | Toggle light / dark |
 
 Turn on **Auto-play on select** to step through a batch with the arrow keys.

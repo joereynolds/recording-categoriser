@@ -37,6 +37,8 @@ signals:
     void playRequested();
     void showInFolderRequested(const QString &path);
     void seekRequested(double fraction);
+    void renameRequested();
+    void deleteRequested();
 
 protected:
     void changeEvent(QEvent *e) override;
@@ -61,6 +63,8 @@ private:
     WaveformSeek *m_wave;
     QPushButton *m_playButton;
     QPushButton *m_revealButton;
+    QPushButton *m_renameButton;
+    QPushButton *m_deleteButton;
     QComboBox *m_status;
     StarRating *m_rating;
     QComboBox *m_color;

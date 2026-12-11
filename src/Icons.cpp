@@ -120,6 +120,33 @@ static void draw(QPainter &p, Name n, const QColor &c)
         p.drawEllipse(QRectF(4.5, 4.5, 12, 12));
         p.drawLine(QPointF(15, 15), QPointF(19.5, 19.5));
         break;
+    case Trash: {
+        p.drawLine(QPointF(4, 7), QPointF(20, 7));
+        p.drawPolyline(QPolygonF({QPointF(9, 7), QPointF(9, 4.5), QPointF(15, 4.5), QPointF(15, 7)}));
+        QPainterPath body;
+        body.moveTo(6, 7);
+        body.lineTo(7, 18.5);
+        body.quadTo(7.1, 20, 8.6, 20);
+        body.lineTo(15.4, 20);
+        body.quadTo(16.9, 20, 17, 18.5);
+        body.lineTo(18, 7);
+        p.drawPath(body);
+        p.drawLine(QPointF(10, 11), QPointF(10, 16));
+        p.drawLine(QPointF(14, 11), QPointF(14, 16));
+        break;
+    }
+    case Pencil: {
+        QPainterPath pen;
+        pen.moveTo(5, 19);
+        pen.lineTo(6, 15);
+        pen.lineTo(16, 5);
+        pen.lineTo(19, 8);
+        pen.lineTo(9, 18);
+        pen.closeSubpath();
+        p.drawPath(pen);
+        p.drawLine(QPointF(13.5, 7.5), QPointF(16.5, 10.5));
+        break;
+    }
     case Music:
         p.setBrush(c);
         p.drawEllipse(QRectF(4, 15, 6, 5));

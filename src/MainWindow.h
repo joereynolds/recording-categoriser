@@ -66,6 +66,11 @@ private:
     void addTagToSelection();
     void showShortcuts();
     void showInFolder(const QString &path);
+    void renameCurrentFile();
+    void renameSelectionToTitles();
+    void deleteSelection();
+    QList<Recording> selectedRecordings() const;
+    bool renameOnDisk(int row, const QString &newPath, QString *error);
 
     const Recording *currentRecording() const;
     QStringList selectedFingerprints() const;

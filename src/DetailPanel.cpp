@@ -67,12 +67,22 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     auto *buttons = new QHBoxLayout;
     m_playButton = new QPushButton(tr("Play"));
     m_revealButton = new QPushButton(tr("Show in folder"));
-    for (QPushButton *b : {m_playButton, m_revealButton}) {
+    m_renameButton = new QPushButton(tr("Rename file…"));
+    m_renameButton->setToolTip(tr("Rename the file on disk (Shift+F2). Tags and notes are kept."));
+    m_deleteButton = new QPushButton;
+    m_deleteButton->setToolTip(tr("Move to Trash (Del)"));
+    m_deleteButton->setAccessibleName(tr("Move to Trash"));
+    for (QPushButton *b : {m_playButton, m_revealButton, m_renameButton}) {
         b->setObjectName(QStringLiteral("pill"));
         b->setCursor(Qt::PointingHandCursor);
         buttons->addWidget(b);
     }
     buttons->addStretch();
+    m_deleteButton->setObjectName(QStringLiteral("pill"));
+    m_deleteButton->setCursor(Qt::PointingHandCursor);
+    buttons->addWidget(m_deleteButton);
+    connect(m_renameButton, &QPushButton::clicked, this, &DetailPanel::renameRequested);
+    connect(m_deleteButton, &QPushButton::clicked, this, &DetailPanel::deleteRequested);
     v->addLayout(buttons);
     v->addSpacing(4);
     connect(m_playButton, &QPushButton::clicked, this, &DetailPanel::playRequested);
@@ -197,6 +207,8 @@ void DetailPanel::refreshIcons()
     const QColor fg = palette().color(QPalette::ButtonText);
     m_playButton->setIcon(Icons::icon(Icons::Play, fg));
     m_revealButton->setIcon(Icons::icon(Icons::Folder, fg));
+    m_renameButton->setIcon(Icons::icon(Icons::Pencil, fg));
+    m_deleteButton->setIcon(Icons::icon(Icons::Trash, QColor(214, 96, 96)));
 }
 
 void DetailPanel::setPlaybackProgress(const QString &fingerprint, double progress)

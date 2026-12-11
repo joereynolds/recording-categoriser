@@ -170,6 +170,19 @@ void PlayerBar::togglePlay()
 
 void PlayerBar::stop() { m_player->stop(); }
 
+void PlayerBar::unload()
+{
+    m_player->stop();
+    m_player->setSource(QUrl());
+    m_fp.clear();
+    m_pendingFraction = -1;
+    m_seek->setWaveform({});
+    m_seek->setProgress(-1);
+    m_seek->setEnabled(false);
+    setNowPlaying(tr("Nothing playing"));
+    m_time->setText(QStringLiteral("0:00 / 0:00"));
+}
+
 void PlayerBar::seekBy(qint64 ms)
 {
     if (!hasMedia())

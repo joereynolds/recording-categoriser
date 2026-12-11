@@ -204,3 +204,12 @@ bool Database::saveAnalysis(const QString &fingerprint, const QString &path, qin
     }
     return true;
 }
+
+bool Database::updatePath(const QString &fingerprint, const QString &path)
+{
+    QSqlQuery q(db());
+    q.prepare(QStringLiteral("UPDATE recordings SET last_path = ? WHERE fingerprint = ?"));
+    q.addBindValue(path);
+    q.addBindValue(fingerprint);
+    return q.exec();
+}
