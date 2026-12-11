@@ -126,6 +126,11 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
         buttons->addWidget(b);
     }
     buttons->addStretch();
+    m_archiveButton = new QPushButton;
+    m_archiveButton->setObjectName(QStringLiteral("pill"));
+    m_archiveButton->setCursor(Qt::PointingHandCursor);
+    buttons->addWidget(m_archiveButton);
+    connect(m_archiveButton, &QPushButton::clicked, this, &DetailPanel::archiveRequested);
     m_deleteButton->setObjectName(QStringLiteral("pill"));
     m_deleteButton->setCursor(Qt::PointingHandCursor);
     buttons->addWidget(m_deleteButton);
@@ -255,6 +260,7 @@ void DetailPanel::refreshIcons()
     m_playButton->setIcon(Icons::icon(Icons::Play, fg));
     m_revealButton->setIcon(Icons::icon(Icons::Folder, fg));
     m_deleteButton->setIcon(Icons::icon(Icons::Trash, QColor(214, 96, 96)));
+    m_archiveButton->setIcon(Icons::icon(Icons::Archive, fg));
 }
 
 void DetailPanel::setPlaybackProgress(const QString &fingerprint, double progress)
@@ -309,6 +315,9 @@ void DetailPanel::setRecording(const Recording *r)
     m_rec = r ? *r : Recording();
     m_empty->setVisible(!m_has);
     m_form->setVisible(m_has);
+    m_archiveButton->setText(m_rec.archived ? tr("Unarchive") : tr("Archive"));
+    m_archiveButton->setToolTip(m_rec.archived ? tr("Bring back into the list (E)")
+                                               : tr("Hide from the list; find it under Archived (E)"));
 
     if (m_has) {
         if (m_title->text() != m_rec.title)

@@ -248,6 +248,15 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
     connect(m_detail, &DetailPanel::showInFolderRequested, this, &MainWindow::showInFolder);
     connect(m_detail, &DetailPanel::renameFileRequested, this, &MainWindow::renameCurrentTo);
     connect(m_detail, &DetailPanel::deleteRequested, this, &MainWindow::deleteSelection);
+    connect(m_detail, &DetailPanel::archiveRequested, this, &MainWindow::toggleArchiveSelection);
+    connect(m_table, &RecordingTable::archiveRequested, this, &MainWindow::toggleArchiveSelection);
+    connect(m_table, &RecordingTable::archiveClicked, this, [this](const QModelIndex &idx) {
+        const QModelIndex si = m_proxy->mapToSource(idx);
+        if (si.isValid()) {
+            const Recording r = m_model->at(si.row());
+            setArchived({r}, !r.archived);
+        }
+    });
     connect(m_detail, &DetailPanel::seekRequested, this, [this](double f) {
         if (const Recording *r = currentRecording())
             playAt(*r, f);
@@ -361,6 +370,9 @@ QWidget *MainWindow::buildSidebar()
     addStatus(QIcon(), tr("Everything"), FilterProxy::StatusAll);
     for (int s = 0; s < Meta::StatusCount; ++s)
         addStatus(Meta::dotIcon(Meta::statusColor(s)), Meta::statusName(s), s);
+    addStatus(QIcon(), tr("Archived"), FilterProxy::StatusArchived);
+    m_statusList->item(1)->setToolTip(tr("Everything that isn't archived"));
+    m_statusList->item(m_statusList->count() - 1)->setToolTip(tr("Recordings you've archived: hidden everywhere else"));
     m_statusList->item(0)->setToolTip(tr("Everything except recordings marked Discard"));
     m_statusList->setCurrentRow(0);
     fitListHeight(m_statusList);
@@ -421,8 +433,10 @@ QWidget *MainWindow::buildSidebar()
     v->addWidget(m_tagList, 1);
 
     connect(m_statusList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
-        if (item)
-            m_proxy->setStatusFilter(item->data(Qt::UserRole).toInt());
+        if (!item)
+            return;
+        m_proxy->setStatusFilter(item->data(Qt::UserRole).toInt());
+        scheduleSidebarRefresh(); // other sections count the archived set when it's shown
     });
     connect(m_colorList, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
         if (item)
@@ -837,14 +851,25 @@ void MainWindow::refreshSidebar()
     int statusCounts[Meta::StatusCount] = {};
     int colorCounts[Meta::ColorCount] = {};
     int ratingCounts[6] = {};
-    int active = 0, untagged = 0;
+    int active = 0, untagged = 0, archived = 0, notArchived = 0, shown = 0;
     QMap<QString, int> tagCounts;
     const auto &all = m_model->recordings();
+    const bool inArchive = m_proxy->showingArchived();
     for (const Recording &r : all) {
-        if (r.status >= 0 && r.status < Meta::StatusCount)
-            statusCounts[r.status]++;
-        if (r.status != Meta::Discard)
-            active++;
+        // "Show" counts are always for the normal (unarchived) list…
+        if (r.archived) {
+            ++archived;
+        } else {
+            ++notArchived;
+            if (r.status >= 0 && r.status < Meta::StatusCount)
+                statusCounts[r.status]++;
+            if (r.status != Meta::Discard)
+                active++;
+        }
+        // …the other sections count what the current view can show.
+        if (r.archived != inArchive)
+            continue;
+        ++shown;
         if (r.color >= 0 && r.color < Meta::ColorCount)
             colorCounts[r.color]++;
         ratingCounts[qBound(0, r.rating, 5)]++;
@@ -861,17 +886,20 @@ void MainWindow::refreshSidebar()
     for (int i = 0; i < m_ratingList->count(); ++i) {
         QListWidgetItem *item = m_ratingList->item(i);
         const int v = item->data(Qt::UserRole).toInt();
-        label(item, v < 0 ? int(all.size()) : ratingCounts[v]);
+        label(item, v < 0 ? shown : ratingCounts[v]);
     }
     for (int i = 0; i < m_statusList->count(); ++i) {
         QListWidgetItem *item = m_statusList->item(i);
         const int v = item->data(Qt::UserRole).toInt();
-        label(item, v == FilterProxy::StatusActive ? active : v == FilterProxy::StatusAll ? int(all.size()) : statusCounts[v]);
+        label(item, v == FilterProxy::StatusArchived ? archived
+                    : v == FilterProxy::StatusActive ? active
+                    : v == FilterProxy::StatusAll    ? notArchived
+                                                     : statusCounts[v]);
     }
     for (int i = 0; i < m_colorList->count(); ++i) {
         QListWidgetItem *item = m_colorList->item(i);
         const int v = item->data(Qt::UserRole).toInt();
-        label(item, v < 0 ? int(all.size()) : colorCounts[v]);
+        label(item, v < 0 ? shown : colorCounts[v]);
     }
 
     // Rebuild the tag list, keeping ticks.
@@ -1029,6 +1057,13 @@ void MainWindow::showContextMenu(const QPoint &pos)
                                         : tr("Rename %1 files to match titles").arg(titled),
                        this, &MainWindow::renameSelectionToTitles);
     menu.addSeparator();
+    {
+        const bool unarchive = !recs.isEmpty() && recs.first().archived;
+        const QString what = unarchive ? (recs.size() == 1 ? tr("Unarchive") : tr("Unarchive %1 recordings").arg(recs.size()))
+                                       : (recs.size() == 1 ? tr("Archive") : tr("Archive %1 recordings").arg(recs.size()));
+        menu.addAction(Icons::icon(Icons::Archive, fg), what, QKeySequence(Qt::Key_E), this,
+                       &MainWindow::toggleArchiveSelection);
+    }
     menu.addAction(Icons::icon(Icons::Trash, QColor(214, 96, 96)),
                    recs.size() == 1 ? tr("Move to Trash") : tr("Move %1 recordings to Trash").arg(recs.size()),
                    QKeySequence::Delete, this, &MainWindow::deleteSelection);
@@ -1097,6 +1132,7 @@ void MainWindow::showShortcuts()
         "<tr><td><b>Right-click</b></td><td>Bulk status / colour / rating / tags on the selection</td></tr>"
         "<tr><td><b>Ctrl+F</b></td><td>Search &nbsp; (<b>Enter</b> jumps to the list, <b>Esc</b> clears)</td></tr>"
         "<tr><td><b>Shift+F2</b></td><td>Rename the file on disk</td></tr>"
+        "<tr><td><b>E</b></td><td>Archive / unarchive the selection</td></tr>"
         "<tr><td><b>Delete</b></td><td>Move the selection to the Trash</td></tr>"
         "<tr><td><b>Ctrl+L</b></td><td>Back to the list</td></tr>"
         "<tr><td><b>Ctrl+O</b> / <b>F5</b></td><td>Open folder / rescan</td></tr>"
@@ -1346,4 +1382,67 @@ void MainWindow::undoTrash()
         m_notice->showMessage(tr("Couldn't restore: %1").arg(failed.join(QStringLiteral(", "))), {}, 0, true);
     else
         statusBar()->showMessage(restored.size() == 1 ? tr("Restored 1 recording") : tr("Restored %1 recordings").arg(restored.size()), 4000);
+}
+
+// ---------------------------------------------------------------- archive
+
+void MainWindow::toggleArchiveSelection()
+{
+    const QList<Recording> recs = selectedRecordings();
+    if (recs.isEmpty())
+        return;
+    // In the Archived view this brings things back; elsewhere it archives.
+    setArchived(recs, !recs.first().archived);
+}
+
+void MainWindow::setArchived(const QList<Recording> &recs, bool archived, bool offerUndo)
+{
+    m_detail->flush();
+    const int oldRow = m_table->currentIndex().row();
+    const Recording *cur = currentRecording();
+    const QString currentFp = cur ? cur->fingerprint : QString();
+    QStringList changed;
+    for (const Recording &rec : recs) {
+        const int row = m_model->rowOf(rec.fingerprint);
+        if (row < 0)
+            continue;
+        Recording r = m_model->at(row);
+        if (r.archived == archived)
+            continue;
+        r.archived = archived;
+        if (!m_db.save(r)) {
+            statusBar()->showMessage(tr("Couldn't save changes to %1").arg(m_db.filePath()), 8000);
+            continue;
+        }
+        m_model->updateRecording(r);
+        changed << r.fingerprint;
+    }
+    if (changed.isEmpty())
+        return;
+
+    // The rows have left this view: land on whatever took their place.
+    if (m_proxy->rowCount() > 0 && (changed.contains(currentFp) || !m_table->currentIndex().isValid()))
+        m_table->setCurrentIndex(m_proxy->index(qBound(0, oldRow, m_proxy->rowCount() - 1), 0));
+    m_detail->setRecording(currentRecording());
+    scheduleSidebarRefresh();
+    updateCountLabel();
+
+    if (!offerUndo)
+        return;
+    m_lastArchived = changed;
+    m_lastArchivedTo = archived;
+    const QString name = changed.size() == 1 ? m_model->at(m_model->rowOf(changed.first())).displayTitle() : QString();
+    const QString text = archived ? (changed.size() == 1 ? tr("Archived “%1”").arg(name)
+                                                         : tr("Archived %1 recordings").arg(changed.size()))
+                                  : (changed.size() == 1 ? tr("Unarchived “%1”").arg(name)
+                                                         : tr("Unarchived %1 recordings").arg(changed.size()));
+    m_notice->showMessage(text, {{tr("Undo"), [this] {
+                              QList<Recording> back;
+                              for (const QString &fp : std::as_const(m_lastArchived))
+                                  if (const int row = m_model->rowOf(fp); row >= 0)
+                                      back << m_model->at(row);
+                              setArchived(back, !m_lastArchivedTo, false);
+                              m_lastArchived.clear();
+                          }}},
+                          10000);
 }

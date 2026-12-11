@@ -20,6 +20,8 @@ signals:
     void waveformClicked(const QModelIndex &index, double fraction);
     void ratingClicked(const QModelIndex &index, int stars);
     void deleteClicked(const QModelIndex &index);
+    void archiveClicked(const QModelIndex &index);
+    void archiveRequested(); // E key
 
 protected:
     void keyPressEvent(QKeyEvent *e) override;
@@ -32,9 +34,12 @@ protected:
 private:
     int ratingStarAt(const QPoint &pos, QModelIndex *index) const;
     void setRatingHover(const QModelIndex &index, int stars);
-    QRect deleteButtonRect(int row) const;
-    void setHoverRow(int row, bool overButton);
+    enum HoverButton { NoButton, DeleteButton, ArchiveButton };
+    QRect buttonRect(int row, HoverButton which) const;
+    HoverButton buttonAt(int row, const QPoint &pos) const;
+    void setHoverRow(int row, HoverButton over);
+    void paintHoverButton(QPainter &p, const QRect &r, bool hot, bool selected, int icon, const QColor &accent);
     RatingDelegate *m_ratingDelegate = nullptr;
     int m_hoverRow = -1;
-    bool m_overDelete = false;
+    HoverButton m_overButton = NoButton;
 };

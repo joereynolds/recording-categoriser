@@ -41,6 +41,7 @@ signals:
     void seekRequested(double fraction);
     void renameFileRequested(const QString &newBaseName); // already validated
     void deleteRequested();
+    void archiveRequested();
 
 protected:
     void changeEvent(QEvent *e) override;
@@ -75,6 +76,7 @@ private:
     QPushButton *m_playButton;
     QPushButton *m_revealButton;
     QPushButton *m_deleteButton;
+    QPushButton *m_archiveButton;
     QComboBox *m_status;
     StarRating *m_rating;
     QComboBox *m_color;

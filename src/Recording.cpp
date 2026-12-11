@@ -23,12 +23,13 @@ void Recording::copyMetadataFrom(const Recording &o)
     bpm = o.bpm;
     notes = o.notes;
     tags = o.tags;
+    archived = o.archived;
 }
 
 bool Recording::hasMetadata() const
 {
     return !title.isEmpty() || status != 0 || rating != 0 || color != 0
-        || !musicalKey.isEmpty() || bpm != 0 || !notes.isEmpty() || !tags.isEmpty();
+        || !musicalKey.isEmpty() || bpm != 0 || !notes.isEmpty() || !tags.isEmpty() || archived;
 }
 
 namespace Meta {

@@ -28,6 +28,7 @@ struct Recording {
     int bpm = 0;
     QString notes;
     QStringList tags;
+    bool archived = false; // hidden from every view except "Archived"
 
     QString displayTitle() const;
     void copyMetadataFrom(const Recording &other);

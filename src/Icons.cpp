@@ -120,6 +120,19 @@ static void draw(QPainter &p, Name n, const QColor &c)
         p.drawEllipse(QRectF(4.5, 4.5, 12, 12));
         p.drawLine(QPointF(15, 15), QPointF(19.5, 19.5));
         break;
+    case Archive: {
+        p.drawRoundedRect(QRectF(3.5, 4.5, 17, 4.5), 1.2, 1.2);
+        QPainterPath box;
+        box.moveTo(5, 9);
+        box.lineTo(5, 18.5);
+        box.quadTo(5, 20, 6.5, 20);
+        box.lineTo(17.5, 20);
+        box.quadTo(19, 20, 19, 18.5);
+        box.lineTo(19, 9);
+        p.drawPath(box);
+        p.drawLine(QPointF(10, 13), QPointF(14, 13));
+        break;
+    }
     case Trash: {
         p.drawLine(QPointF(4, 7), QPointF(20, 7));
         p.drawPolyline(QPolygonF({QPointF(9, 7), QPointF(9, 4.5), QPointF(15, 4.5), QPointF(15, 7)}));

@@ -83,6 +83,8 @@ private:
     QStringList selectedFingerprints() const;
     QStringList allTags() const;
     void applyToSelection(const std::function<void(Recording &)> &fn);
+    void setArchived(const QList<Recording> &recs, bool archived, bool offerUndo = true);
+    void toggleArchiveSelection();
 
     Database m_db;
     RecordingModel *m_model;
@@ -95,6 +97,8 @@ private:
     struct Trashed { Recording rec; QString trashPath; };
     QList<Trashed> m_lastTrashed;
     QList<QPair<QString, QString>> m_lastRenames; // (current path, original path)
+    QStringList m_lastArchived; // fingerprints changed by the last archive/unarchive
+    bool m_lastArchivedTo = false;
 
     QAction *m_openAction = nullptr;
     QAction *m_rescanAction = nullptr;

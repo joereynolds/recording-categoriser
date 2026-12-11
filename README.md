@@ -51,6 +51,11 @@ recording is seen, and cached in the database.
   notes are kept, so a file restored later from the Trash gets them back. Where
   there's no Trash, the bar asks inline before deleting permanently.
 
+- **Archive** hides a recording from every view (including Everything) without
+  touching the file: press E, use the right-click menu, the archive button that
+  appears on hover, or the detail panel. Find them under **Archived** in the
+  sidebar, where the same actions unarchive. Undo is offered in the bar.
+
 ## Keys (in the list)
 
 | Key | Action |
@@ -63,6 +68,7 @@ recording is seen, and cached in the database.
 | Right-click | Bulk status, colour, rating, tags |
 | Ctrl+F, Ctrl+O, F5 | Search, open folder, rescan |
 | Shift+F2 | Rename file |
+| E | Archive / unarchive selection |
 | Delete | Move selection to Trash |
 | Ctrl+Shift+D | Toggle light / dark |
 

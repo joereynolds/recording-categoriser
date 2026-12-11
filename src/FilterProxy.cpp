@@ -46,6 +46,8 @@ bool FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &) const
         return true;
     const Recording &r = model->at(sourceRow);
 
+    if (r.archived != (m_status == StatusArchived))
+        return false;
     if (m_status == StatusActive && r.status == Meta::Discard)
         return false;
     if (m_status >= 0 && r.status != m_status)

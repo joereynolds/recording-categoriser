@@ -34,8 +34,10 @@ NoticeBar::NoticeBar(QWidget *parent) : QFrame(parent)
 void NoticeBar::showMessage(const QString &text, const QList<Action> &actions, int timeoutMs, bool danger)
 {
     while (QLayoutItem *item = m_actions->takeAt(0)) {
-        if (QWidget *w = item->widget())
+        if (QWidget *w = item->widget()) {
+            w->hide(); // deleted later, but must not linger on screen meanwhile
             w->deleteLater();
+        }
         delete item;
     }
     m_text->setText(text);

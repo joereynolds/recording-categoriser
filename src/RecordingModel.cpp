@@ -145,6 +145,8 @@ QVariant RecordingModel::data(const QModelIndex &index, int role) const
         return r.color;
     case StatusRole:
         return r.status;
+    case ArchivedRole:
+        return r.archived;
     }
     return {};
 }

@@ -19,6 +19,7 @@ void RecordingTable::keyPressEvent(QKeyEvent *e)
         case Qt::Key_Enter:  emit playFromStartRequested(); return;
         case Qt::Key_Left:   emit seekRequested(-5000); return;
         case Qt::Key_Right:  emit seekRequested(5000); return;
+        case Qt::Key_E:      emit archiveRequested(); return;
         default:
             if (e->key() >= Qt::Key_0 && e->key() <= Qt::Key_5) {
                 emit rateRequested(e->key() - Qt::Key_0);
@@ -58,51 +59,73 @@ void RecordingTable::setRatingHover(const QModelIndex &index, int stars)
         viewport()->update(visualRect(index));
 }
 
-QRect RecordingTable::deleteButtonRect(int row) const
+QRect RecordingTable::buttonRect(int row, HoverButton which) const
 {
-    if (row < 0 || row >= model()->rowCount())
+    if (row < 0 || row >= model()->rowCount() || which == NoButton)
         return {};
     const int h = rowHeight(row);
     const int size = qMin(28, h - 4);
-    return QRect(viewport()->width() - size - 10, rowViewportPosition(row) + (h - size) / 2, size, size);
+    const int slot = which == DeleteButton ? 0 : 1; // counted from the right edge
+    return QRect(viewport()->width() - 10 - size - slot * (size + 6), rowViewportPosition(row) + (h - size) / 2,
+                 size, size);
 }
 
-void RecordingTable::setHoverRow(int row, bool overButton)
+RecordingTable::HoverButton RecordingTable::buttonAt(int row, const QPoint &pos) const
 {
-    if (row == m_hoverRow && overButton == m_overDelete)
+    for (HoverButton b : {DeleteButton, ArchiveButton})
+        if (buttonRect(row, b).contains(pos))
+            return b;
+    return NoButton;
+}
+
+void RecordingTable::setHoverRow(int row, HoverButton over)
+{
+    if (row == m_hoverRow && over == m_overButton)
         return;
     auto rowRect = [this](int r) {
         return r < 0 ? QRect() : QRect(0, rowViewportPosition(r), viewport()->width(), rowHeight(r));
     };
     viewport()->update(rowRect(m_hoverRow));
     m_hoverRow = row;
-    m_overDelete = overButton;
+    m_overButton = over;
     viewport()->update(rowRect(m_hoverRow));
+}
+
+void RecordingTable::paintHoverButton(QPainter &p, const QRect &r, bool hot, bool selected, int icon,
+                                      const QColor &accent)
+{
+    p.setPen(hot ? Qt::NoPen : QPen(palette().color(QPalette::Mid), 1));
+    p.setBrush(hot ? accent : palette().color(selected ? QPalette::Highlight : QPalette::Base));
+    p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
+    const QColor fg = hot ? QColor(Qt::white) : (selected ? palette().color(QPalette::HighlightedText) : accent);
+    Icons::icon(Icons::Name(icon), fg).paint(&p, r.adjusted(5, 5, -5, -5));
 }
 
 void RecordingTable::paintEvent(QPaintEvent *e)
 {
     QTableView::paintEvent(e);
-    const QRect r = deleteButtonRect(m_hoverRow);
-    if (r.isNull())
+    if (buttonRect(m_hoverRow, DeleteButton).isNull())
         return;
     QPainter p(viewport());
     p.setRenderHint(QPainter::Antialiasing);
     const bool selected = selectionModel()->isRowSelected(m_hoverRow, QModelIndex());
-    QColor bg = m_overDelete ? QColor(214, 96, 96) : palette().color(selected ? QPalette::Highlight : QPalette::Base);
-    p.setPen(m_overDelete ? Qt::NoPen : QPen(palette().color(QPalette::Mid), 1));
-    p.setBrush(bg);
-    p.drawRoundedRect(QRectF(r).adjusted(0.5, 0.5, -0.5, -0.5), 7, 7);
-    const QColor fg = m_overDelete ? QColor(Qt::white) : (selected ? palette().color(QPalette::HighlightedText) : QColor(214, 96, 96));
-    Icons::icon(Icons::Trash, fg).paint(&p, r.adjusted(5, 5, -5, -5));
+    paintHoverButton(p, buttonRect(m_hoverRow, ArchiveButton), m_overButton == ArchiveButton, selected,
+                     Icons::Archive, palette().color(QPalette::Highlight).darker(selected ? 140 : 100));
+    paintHoverButton(p, buttonRect(m_hoverRow, DeleteButton), m_overButton == DeleteButton, selected,
+                     Icons::Trash, QColor(214, 96, 96));
 }
 
 bool RecordingTable::viewportEvent(QEvent *e)
 {
     if (e->type() == QEvent::ToolTip) {
         auto *he = static_cast<QHelpEvent *>(e);
-        if (deleteButtonRect(m_hoverRow).contains(he->pos())) {
-            QToolTip::showText(he->globalPos(), tr("Move to Trash (Del)"), viewport());
+        const HoverButton b = buttonAt(m_hoverRow, he->pos());
+        if (b != NoButton) {
+            const bool archived = model()->index(m_hoverRow, 0).data(RecordingModel::ArchivedRole).toBool();
+            QToolTip::showText(he->globalPos(),
+                               b == DeleteButton ? tr("Move to Trash (Del)")
+                                                 : archived ? tr("Unarchive (E)") : tr("Archive (E)"),
+                               viewport());
             return true;
         }
     }
@@ -116,16 +139,16 @@ void RecordingTable::mouseMoveEvent(QMouseEvent *e)
     const int stars = ratingStarAt(pos, &idx);
     setRatingHover(idx, stars);
     const int row = rowAt(pos.y());
-    const bool overButton = deleteButtonRect(row).contains(pos);
-    setHoverRow(row, overButton);
-    viewport()->setCursor(stars > 0 || overButton ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    const HoverButton over = buttonAt(row, pos);
+    setHoverRow(row, over);
+    viewport()->setCursor(stars > 0 || over != NoButton ? Qt::PointingHandCursor : Qt::ArrowCursor);
     QTableView::mouseMoveEvent(e);
 }
 
 void RecordingTable::leaveEvent(QEvent *e)
 {
     setRatingHover(QModelIndex(), 0);
-    setHoverRow(-1, false);
+    setHoverRow(-1, NoButton);
     QTableView::leaveEvent(e);
 }
 
@@ -134,9 +157,10 @@ void RecordingTable::mousePressEvent(QMouseEvent *e)
     if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier) {
         const QPoint pos = e->position().toPoint();
         const int row = rowAt(pos.y());
-        if (deleteButtonRect(row).contains(pos)) {
-            emit deleteClicked(model()->index(row, 0));
-            return;
+        switch (buttonAt(row, pos)) {
+        case DeleteButton: emit deleteClicked(model()->index(row, 0)); return;
+        case ArchiveButton: emit archiveClicked(model()->index(row, 0)); return;
+        case NoButton: break;
         }
         QModelIndex idx;
         if (const int stars = ratingStarAt(e->position().toPoint(), &idx)) {

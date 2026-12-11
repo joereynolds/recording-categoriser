@@ -8,7 +8,8 @@ class FilterProxy : public QSortFilterProxyModel {
     Q_OBJECT
 public:
     static constexpr int StatusActive = -2; // everything except Discard
-    static constexpr int StatusAll = -1;
+    static constexpr int StatusAll = -1; // everything not archived
+    static constexpr int StatusArchived = -3;
     static constexpr int ColorAny = -1;
     static constexpr int RatingAny = -1; // 0 = unrated, 1..5 = exactly that many stars
     inline static const QString UntaggedToken = QStringLiteral("\n untagged");
@@ -17,6 +18,7 @@ public:
 
     void setSearchText(const QString &text);
     void setStatusFilter(int status);
+    bool showingArchived() const { return m_status == StatusArchived; }
     void setColorFilter(int color);
     void setRatingFilter(int rating);
     void setTagFilter(const QSet<QString> &tags); // all must match

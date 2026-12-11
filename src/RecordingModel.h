@@ -12,7 +12,7 @@ public:
     enum Column { ColTitle, ColWaveform, ColStatus, ColTags, ColRating, ColLength, ColRecorded,
                   ColKey, ColBpm, ColFile, ColCount };
     enum Roles { SortRole = Qt::UserRole + 1, ChipTextsRole, ChipColorsRole, FingerprintRole,
-                 WaveformRole, ProgressRole, ColorLabelRole, StatusRole };
+                 WaveformRole, ProgressRole, ColorLabelRole, StatusRole, ArchivedRole };
 
     explicit RecordingModel(QObject *parent = nullptr);
 

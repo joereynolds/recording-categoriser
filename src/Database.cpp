@@ -1,5 +1,7 @@
 #include "Database.h"
 
+#include <QSet>
+
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -71,18 +73,24 @@ bool Database::open(QString *error)
         }
     }
 
-    // v2: waveform peaks
-    bool hasWaveform = false;
+    // Later columns, added to older libraries in place.
+    QSet<QString> columns;
     q.exec(QStringLiteral("PRAGMA table_info(recordings)"));
     while (q.next())
-        hasWaveform |= q.value(1).toString() == QLatin1String("waveform");
-    if (!hasWaveform) {
-        if (!q.exec(QStringLiteral("ALTER TABLE recordings ADD COLUMN waveform BLOB"))) {
+        columns.insert(q.value(1).toString());
+    const struct { const char *name, *ddl, *version; } added[] = {
+        {"waveform", "ALTER TABLE recordings ADD COLUMN waveform BLOB", "2"},                         // v2
+        {"archived", "ALTER TABLE recordings ADD COLUMN archived INTEGER NOT NULL DEFAULT 0", "3"}, // v3
+    };
+    for (const auto &c : added) {
+        if (columns.contains(QLatin1String(c.name)))
+            continue;
+        if (!q.exec(QString::fromLatin1(c.ddl))) {
             if (error)
                 *error = q.lastError().text();
             return false;
         }
-        q.exec(QStringLiteral("UPDATE meta SET value = '2' WHERE key = 'schema_version'"));
+        q.exec(QStringLiteral("UPDATE meta SET value = '%1' WHERE key = 'schema_version'").arg(QLatin1String(c.version)));
     }
     return true;
 }
@@ -92,7 +100,7 @@ QHash<QString, Recording> Database::loadAll() const
     QHash<QString, Recording> out;
     QSqlQuery q(db());
     q.exec(QStringLiteral("SELECT fingerprint, last_path, title, status, rating, color,"
-                          " musical_key, bpm, notes, duration_ms, waveform FROM recordings"));
+                          " musical_key, bpm, notes, duration_ms, waveform, archived FROM recordings"));
     while (q.next()) {
         Recording r;
         r.fingerprint = q.value(0).toString();
@@ -106,6 +114,7 @@ QHash<QString, Recording> Database::loadAll() const
         r.notes = q.value(8).toString();
         r.durationMs = q.value(9).toLongLong();
         r.waveform = q.value(10).toByteArray();
+        r.archived = q.value(11).toInt() != 0;
         out.insert(r.fingerprint, r);
     }
     q.exec(QStringLiteral("SELECT fingerprint, tag FROM tags ORDER BY tag"));
@@ -124,15 +133,15 @@ bool Database::save(const Recording &r)
     QSqlQuery q(d);
     q.prepare(QStringLiteral(
         "INSERT INTO recordings (fingerprint, last_path, title, status, rating, color,"
-        "  musical_key, bpm, notes, duration_ms, updated_at)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+        "  musical_key, bpm, notes, duration_ms, updated_at, archived)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
         " ON CONFLICT(fingerprint) DO UPDATE SET"
         "  last_path=excluded.last_path, title=excluded.title, status=excluded.status,"
         "  rating=excluded.rating, color=excluded.color, musical_key=excluded.musical_key,"
         "  bpm=excluded.bpm, notes=excluded.notes,"
         "  duration_ms=CASE WHEN excluded.duration_ms >= 0 THEN excluded.duration_ms"
         "                   ELSE recordings.duration_ms END,"
-        "  updated_at=excluded.updated_at"));
+        "  updated_at=excluded.updated_at, archived=excluded.archived"));
     q.addBindValue(r.fingerprint);
     q.addBindValue(r.path);
     q.addBindValue(text(r.title));
@@ -144,6 +153,7 @@ bool Database::save(const Recording &r)
     q.addBindValue(text(r.notes));
     q.addBindValue(r.durationMs);
     q.addBindValue(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    q.addBindValue(r.archived ? 1 : 0);
     bool ok = q.exec();
 
     QSqlQuery del(d);
