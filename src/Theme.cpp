@@ -132,6 +132,7 @@ QFrame#noticeBar { background: @SELECTED@; border: none; border-bottom: 1px soli
 QFrame#noticeBar[danger="true"] { background: rgba(214,96,96,0.22); }
 QPushButton#noticeAction { background: palette(base); border: 1px solid @DIVIDER@; border-radius: 6px; padding: 4px 12px; font-weight: 600; }
 QPushButton#noticeAction:hover { border: 1px solid palette(highlight); }
+QLineEdit#noticeInput { background: palette(base); border: 1px solid palette(highlight); border-radius: 6px; padding: 3px 8px; }
 QToolButton#noticeClose { border: none; background: transparent; font-size: 16px; padding: 0px 6px; color: @MUTED@; }
 QToolButton#noticeClose:hover { color: palette(text); }
 

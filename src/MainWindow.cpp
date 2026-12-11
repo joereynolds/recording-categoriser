@@ -25,7 +25,6 @@
 #include <QFileDialog>
 #include <QFileSystemWatcher>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -162,6 +161,11 @@ MainWindow::MainWindow(const QString &initialDir, QWidget *parent) : QMainWindow
         m_splitter->addWidget(scroll);
     }
     m_notice = new NoticeBar;
+    connect(m_notice, &NoticeBar::closed, this, [this] {
+        QWidget *f = QApplication::focusWidget();
+        if (!f || f == m_notice || m_notice->isAncestorOf(f) || !f->isVisible())
+            m_table->setFocus(); // back to the list after a prompt
+    });
     auto *listPane = new QWidget;
     auto *listLayout = new QVBoxLayout(listPane);
     listLayout->setContentsMargins(0, 0, 0, 0);
@@ -1020,7 +1024,7 @@ void MainWindow::showContextMenu(const QPoint &pos)
         rating->addAction((n == 0 ? tr("No rating") : Meta::stars(n)) + QStringLiteral("\t%1").arg(n), this,
                           [this, n] { applyToSelection([n](Recording &r) { r.rating = n; }); });
 
-    menu.addAction(tr("Add tag…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), this, &MainWindow::addTagToSelection);
+    menu.addAction(tr("Add tags"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), this, &MainWindow::addTagToSelection);
 
     QSet<QString> present;
     for (const QString &fp : fps) {
@@ -1086,26 +1090,65 @@ void MainWindow::showHeaderMenu(const QPoint &pos)
 
 void MainWindow::addTagToSelection()
 {
-    const int n = int(selectedFingerprints().size());
-    if (n == 0)
+    const QStringList fps = selectedFingerprints();
+    if (fps.isEmpty())
         return;
-    QStringList choices = allTags();
-    choices.prepend(QString());
-    bool ok = false;
-    const QString text = QInputDialog::getItem(
-        this, tr("Add tag"),
-        n == 1 ? tr("Tag (comma-separate for several):") : tr("Tag for %1 recordings (comma-separate for several):").arg(n),
-        choices, 0, true, &ok);
-    if (!ok)
-        return;
-    QStringList tags;
-    for (const QString &part : text.split(',', Qt::SkipEmptyParts)) {
-        const QString t = Meta::normaliseTag(part);
-        if (!t.isEmpty())
-            tags << t;
-    }
-    if (!tags.isEmpty())
-        applyToSelection([tags](Recording &r) { r.tags << tags; });
+    m_detail->flush();
+    const QString label = fps.size() == 1 ? tr("Add tags to “%1”:").arg(selectedRecordings().first().displayTitle())
+                                          : tr("Add tags to %1 recordings:").arg(fps.size());
+    m_notice->showPrompt(label, tr("tag, another tag…  (Enter to add, Esc to cancel)"), allTags(),
+                         [this, fps](const QString &text) {
+        QStringList tags;
+        for (const QString &part : text.split(',', Qt::SkipEmptyParts)) {
+            const QString t = Meta::normaliseTag(part);
+            if (!t.isEmpty() && !tags.contains(t))
+                tags << t;
+        }
+        if (tags.isEmpty())
+            return;
+        // Remember what each recording had, for Undo.
+        QHash<QString, QStringList> before;
+        int changed = 0;
+        for (const QString &fp : fps) {
+            const int row = m_model->rowOf(fp);
+            if (row < 0)
+                continue;
+            Recording r = m_model->at(row);
+            before.insert(fp, r.tags);
+            const QStringList old = r.tags;
+            r.tags << tags;
+            r.tags.removeDuplicates();
+            r.tags.sort();
+            if (r.tags == old)
+                continue;
+            if (!m_db.save(r))
+                statusBar()->showMessage(tr("Couldn't save changes to %1").arg(m_db.filePath()), 8000);
+            m_model->updateRecording(r);
+            ++changed;
+        }
+        m_detail->setRecording(currentRecording());
+        scheduleSidebarRefresh();
+        const QString what = tags.size() == 1 ? QStringLiteral("“%1”").arg(tags.first()) : tags.join(QStringLiteral(", "));
+        if (changed == 0) {
+            m_notice->showMessage(tr("Already tagged %1").arg(what), {}, 4000);
+            return;
+        }
+        m_notice->showMessage(changed == 1 ? tr("Tagged %1").arg(what) : tr("Tagged %1 recordings %2").arg(changed).arg(what),
+                              {{tr("Undo"), [this, before] {
+                                    for (auto it = before.cbegin(); it != before.cend(); ++it) {
+                                        const int row = m_model->rowOf(it.key());
+                                        if (row < 0)
+                                            continue;
+                                        Recording r = m_model->at(row);
+                                        r.tags = it.value();
+                                        m_db.save(r);
+                                        m_model->updateRecording(r);
+                                    }
+                                    m_detail->setRecording(currentRecording());
+                                    scheduleSidebarRefresh();
+                                }}},
+                              10000);
+    });
 }
 
 void MainWindow::showInFolder(const QString &path)
