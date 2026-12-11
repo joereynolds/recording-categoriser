@@ -4,11 +4,11 @@ Slopped up thing to help organise my riff library.
 
 I typically record anywhere between 100-200 riffs in a year and about 3 of
 those are good (lol). This aims to make things a bit easier than me
-doomscrolling through hundreds of recordings.
+doomscrolling through hundreds of recordings on my phone.
 
 ## How it works
 
-Point it at a directory and it will do its thing... recursively
+Point it at a directory and it'll grab all audio files recursively.
 
 I have my recording folder inside of dropbox so changes are seen within a few seconds.
 
