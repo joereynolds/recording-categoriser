@@ -34,6 +34,7 @@ public:
     int rowOfPath(const QString &path) const;
     void setFilePath(int row, const QString &path); // after a rename on disk
     void removePaths(const QSet<QString> &paths);
+    void addRecordings(const QVector<Recording> &items);
     void setPlaybackProgress(double progress);
 
 private:

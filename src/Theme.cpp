@@ -84,6 +84,12 @@ QLineEdit#search { background: palette(base); border: 1px solid @DIVIDER@; borde
 QLineEdit#search:focus { border: 1px solid palette(highlight); }
 
 QWidget#sidebar { background: @SIDEBAR@; }
+QScrollArea#sidebarScroll, QScrollArea#sidebarScroll > QWidget > QWidget#sidebar { background: @SIDEBAR@; border: none; }
+QScrollArea#sidebarScroll QScrollBar:vertical { background: transparent; width: 8px; margin: 2px 1px 2px 0px; border: none; }
+QScrollArea#sidebarScroll QScrollBar::handle:vertical { background: @DIVIDER@; border-radius: 3px; min-height: 30px; }
+QScrollArea#sidebarScroll QScrollBar::handle:vertical:hover { background: @MUTED@; }
+QScrollArea#sidebarScroll QScrollBar::add-line:vertical, QScrollArea#sidebarScroll QScrollBar::sub-line:vertical { height: 0px; border: none; background: none; }
+QScrollArea#sidebarScroll QScrollBar::add-page:vertical, QScrollArea#sidebarScroll QScrollBar::sub-page:vertical { background: none; }
 QWidget#sidebar QListWidget { background: transparent; border: none; outline: 0; }
 QWidget#sidebar QListWidget::item { padding: 4px 6px; margin: 0px 8px; border-radius: 6px; color: palette(text); }
 QWidget#sidebar QListWidget::item:hover { background: @HOVER@; }
@@ -106,6 +112,12 @@ QSplitter::handle:horizontal { width: 1px; }
 QWidget#detailPanel { background: palette(window); }
 QWidget#detailPanel QLabel { color: @MUTED@; }
 QWidget#detailPanel QLabel#fileInfo { color: @MUTED@; }
+QLineEdit#fileNameEdit { border: 1px solid transparent; background: transparent; padding: 2px 3px; font-weight: 600; color: @MUTED@; }
+QLineEdit#fileNameEdit:hover { border: 1px solid @DIVIDER@; }
+QLineEdit#fileNameEdit:focus { border: 1px solid palette(highlight); background: palette(base); color: palette(text); }
+QLabel#renameError { color: #d06a6a; }
+QPushButton#inlineLink { border: none; background: transparent; color: palette(highlight); padding: 2px 4px; }
+QPushButton#inlineLink:hover { text-decoration: underline; }
 QLineEdit#titleEdit { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; }
 QLineEdit#titleEdit:hover { border: 1px solid @DIVIDER@; }
 QLineEdit#titleEdit:focus { border: 1px solid palette(highlight); background: palette(base); }
@@ -115,6 +127,13 @@ QLineEdit#tagInput { background: palette(base); border: 1px solid @DIVIDER@; bor
 QLineEdit#tagInput:focus { border: 1px solid palette(highlight); }
 QPushButton#pill { background: palette(button); border: 1px solid @DIVIDER@; border-radius: 6px; padding: 5px 12px; }
 QPushButton#pill:hover { background: @HOVER@; }
+
+QFrame#noticeBar { background: @SELECTED@; border: none; border-bottom: 1px solid @DIVIDER@; }
+QFrame#noticeBar[danger="true"] { background: rgba(214,96,96,0.22); }
+QPushButton#noticeAction { background: palette(base); border: 1px solid @DIVIDER@; border-radius: 6px; padding: 4px 12px; font-weight: 600; }
+QPushButton#noticeAction:hover { border: 1px solid palette(highlight); }
+QToolButton#noticeClose { border: none; background: transparent; font-size: 16px; padding: 0px 6px; color: @MUTED@; }
+QToolButton#noticeClose:hover { color: palette(text); }
 
 QWidget#playerBar { background: @CHROME@; border-top: 1px solid @DIVIDER@; }
 QToolButton#playButton { background: palette(highlight); border: none; border-radius: 19px; min-width: 38px; max-width: 38px; min-height: 38px; max-height: 38px; }

@@ -100,3 +100,24 @@ QSize RatingDelegate::sizeHint(const QStyleOptionViewItem &option, const QModelI
 {
     return QSize(widthNeeded(option.fontMetrics), starSize(option.fontMetrics) + 8);
 }
+
+QPixmap RatingDelegate::starsPixmap(int filled, int starPx, qreal dpr)
+{
+    QPixmap pm(QSize(5 * starPx, starPx) * dpr);
+    pm.setDevicePixelRatio(dpr);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing);
+    for (int i = 0; i < 5; ++i) {
+        const QRectF r(i * starPx + 1, 1, starPx - 2, starPx - 2);
+        if (i < filled) {
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor(230, 170, 25));
+        } else {
+            p.setPen(QPen(QColor(128, 128, 128, 150), 1.1));
+            p.setBrush(Qt::NoBrush);
+        }
+        p.drawPath(starPath(r));
+    }
+    return pm;
+}

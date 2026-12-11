@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPersistentModelIndex>
+#include <QPixmap>
 #include <QStyledItemDelegate>
 
 // Paints the Rating column as five stars and previews the rating under the
@@ -16,6 +17,8 @@ public:
     // 1..5 for the star under x in a cell with this rect, 0 if not on a star.
     static int starAt(const QRect &cellRect, const QFontMetrics &fm, int x);
     static int widthNeeded(const QFontMetrics &fm);
+    // A row of five stars, `filled` of them gold, for use as an icon.
+    static QPixmap starsPixmap(int filled, int starPx, qreal dpr);
 
     void setHover(const QModelIndex &index, int stars); // stars 0 = no hover
     QModelIndex hoverIndex() const { return m_hoverIndex; }

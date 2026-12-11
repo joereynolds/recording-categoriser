@@ -16,6 +16,7 @@ qt_add_executable(music-idea-tagger
     src/FilterProxy.h src/FilterProxy.cpp
     src/ChipDelegate.h src/ChipDelegate.cpp
     src/RatingDelegate.h src/RatingDelegate.cpp
+    src/NoticeBar.h src/NoticeBar.cpp
     src/FlowLayout.h src/FlowLayout.cpp
     src/StarRating.h src/StarRating.cpp
     src/DetailPanel.h src/DetailPanel.cpp

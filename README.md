@@ -25,7 +25,7 @@ key, BPM and notes.
   play from that point; the playing row fills in as it plays. The player bar
   and detail panel have larger waveforms you can click or drag to seek.
 - Rows are tinted by colour label, with status and tags shown as coloured chips.
-- Sidebar filters by status, colour and tags (tick several tags to AND them), with counts.
+- Sidebar filters by status, colour, star rating and tags (tick several tags to AND them), with counts.
 - "Active" hides discarded takes; "(untagged)" finds what still needs sorting.
 - Search covers titles, file names, tags, notes and keys.
 - The recording date is read from phone-style file names
@@ -40,12 +40,16 @@ recording is seen, and cached in the database.
 
 ## Managing files
 
-- **Rename** a recording's file from the right-click menu, the detail panel, or
-  Shift+F2. "Use title" turns your title into a safe file name. Select several
+- **Rename** by editing the file name under the title in the detail panel
+  (Shift+F2 jumps there): Enter renames, Esc cancels, and clashes are flagged as
+  you type. "Use title" turns your title into a safe file name. Select several
   and choose "Rename files to match titles" to tidy a batch of phone names.
-- **Delete** moves files to the system Trash after asking (Delete key, right-click
-  menu, or the bin button). Tags and notes are kept, so a restored file gets
-  them back. Where there's no Trash, it asks before deleting permanently.
+  Every rename can be undone from the bar above the list. No popups.
+- **Delete** moves files to the system Trash straight away, with no popup: hover a
+  row and click its bin button, press Delete, or use the right-click menu or the
+  detail panel. A bar above the list offers **Undo** for a few seconds. Tags and
+  notes are kept, so a file restored later from the Trash gets them back. Where
+  there's no Trash, the bar asks inline before deleting permanently.
 
 ## Keys (in the list)
 

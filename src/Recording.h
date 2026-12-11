@@ -54,4 +54,7 @@ QStringList musicalKeys();
 QString formatDuration(qint64 ms);
 QString stars(int rating);
 
+// Turns a title into a file name that is safe on common systems ("" if nothing usable).
+QString safeFileBase(const QString &text);
+
 } // namespace Meta

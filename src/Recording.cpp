@@ -154,3 +154,27 @@ QString stars(int rating)
 }
 
 } // namespace Meta
+
+// Characters that are awkward or illegal in file names on common systems
+// (recordings often get synced to phones and other computers).
+QString Meta::safeFileBase(const QString &text)
+{
+    QString s;
+    static const QString separators = QStringLiteral("/\\:");
+    static const QString dropped = QStringLiteral("*?\"<>|");
+    for (const QChar c : text) {
+        if (separators.contains(c))
+            s += QStringLiteral(" - ");
+        else if (!dropped.contains(c) && c.unicode() >= 32)
+            s += c;
+    }
+    s = s.simplified();
+    while (s.endsWith(QLatin1Char('-')))
+        s = s.chopped(1).trimmed();
+    while (s.endsWith(QLatin1Char('.')) || s.endsWith(QLatin1Char(' ')))
+        s.chop(1);
+    while (s.startsWith(QLatin1Char('.')))
+        s.remove(0, 1);
+    return s.left(200);
+}
+

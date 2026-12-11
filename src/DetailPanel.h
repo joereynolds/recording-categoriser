@@ -31,17 +31,20 @@ public:
     void flush();
     void focusTitle();
     void focusTagInput();
+    void focusFileName(); // start renaming the file
+    void showRenameError(const QString &message);
 
 signals:
     void edited(const Recording &r);
     void playRequested();
     void showInFolderRequested(const QString &path);
     void seekRequested(double fraction);
-    void renameRequested();
+    void renameFileRequested(const QString &newBaseName); // already validated
     void deleteRequested();
 
 protected:
     void changeEvent(QEvent *e) override;
+    bool eventFilter(QObject *obj, QEvent *e) override;
 
 private:
     void refreshIcons();
@@ -50,6 +53,9 @@ private:
     void addTagsFromText(const QString &text);
     void rebuildTagChips();
     void updateFileInfo();
+    QString fileNameProblem(const QString &base) const;
+    void fileNameEdited();
+    void updateUseTitle();
 
     Recording m_rec;
     bool m_has = false;
@@ -60,10 +66,14 @@ private:
     QWidget *m_form;
     QLineEdit *m_title;
     QLabel *m_fileInfo;
+    QLabel *m_folder;
+    QLineEdit *m_fileName;
+    QLabel *m_suffix;
+    QPushButton *m_useTitle;
+    QLabel *m_renameError;
     WaveformSeek *m_wave;
     QPushButton *m_playButton;
     QPushButton *m_revealButton;
-    QPushButton *m_renameButton;
     QPushButton *m_deleteButton;
     QComboBox *m_status;
     StarRating *m_rating;

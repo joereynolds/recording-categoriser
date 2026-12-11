@@ -10,6 +10,7 @@ public:
     static constexpr int StatusActive = -2; // everything except Discard
     static constexpr int StatusAll = -1;
     static constexpr int ColorAny = -1;
+    static constexpr int RatingAny = -1; // 0 = unrated, 1..5 = exactly that many stars
     inline static const QString UntaggedToken = QStringLiteral("\n untagged");
 
     using QSortFilterProxyModel::QSortFilterProxyModel;
@@ -17,6 +18,7 @@ public:
     void setSearchText(const QString &text);
     void setStatusFilter(int status);
     void setColorFilter(int color);
+    void setRatingFilter(int rating);
     void setTagFilter(const QSet<QString> &tags); // all must match
 
 protected:
@@ -27,5 +29,6 @@ private:
     QStringList m_words;
     int m_status = StatusActive;
     int m_color = ColorAny;
+    int m_rating = RatingAny;
     QSet<QString> m_tags;
 };

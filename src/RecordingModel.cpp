@@ -250,3 +250,14 @@ void RecordingModel::setPlaying(const QString &fingerprint)
     if (!fingerprint.isEmpty() && fingerprint != old)
         emitRowChanged(fingerprint);
 }
+
+void RecordingModel::addRecordings(const QVector<Recording> &items)
+{
+    if (items.isEmpty())
+        return;
+    const int first = int(m_items.size());
+    beginInsertRows(QModelIndex(), first, first + int(items.size()) - 1);
+    m_items += items;
+    endInsertRows();
+    rebuildIndex();
+}

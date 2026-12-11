@@ -10,6 +10,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
+#include <QKeyEvent>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -50,6 +51,55 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     m_title->setToolTip(tr("Your name for this recording (F2). Leave blank to use the file name."));
     v->addWidget(m_title);
 
+    // File name: edit in place to rename the file on disk.
+    auto *fileRow = new QHBoxLayout;
+    fileRow->setSpacing(0);
+    fileRow->setContentsMargins(0, 0, 0, 0);
+    m_folder = new QLabel;
+    m_folder->setObjectName(QStringLiteral("fileInfo"));
+    m_folder->setContentsMargins(7, 0, 0, 0);
+    m_fileName = new QLineEdit;
+    m_fileName->setObjectName(QStringLiteral("fileNameEdit"));
+    m_fileName->setToolTip(tr("File name on disk: edit to rename (Shift+F2). Enter to rename, Esc to cancel. "
+                              "Tags and notes are kept."));
+    m_fileName->setAccessibleName(tr("File name"));
+    m_suffix = new QLabel;
+    m_suffix->setObjectName(QStringLiteral("fileInfo"));
+    m_useTitle = new QPushButton(tr("Use title"));
+    m_useTitle->setObjectName(QStringLiteral("inlineLink"));
+    m_useTitle->setCursor(Qt::PointingHandCursor);
+    m_useTitle->setToolTip(tr("Rename the file to match the title"));
+    fileRow->addWidget(m_folder);
+    fileRow->addWidget(m_fileName, 1);
+    fileRow->addWidget(m_suffix);
+    fileRow->addSpacing(6);
+    fileRow->addWidget(m_useTitle);
+    v->addLayout(fileRow);
+    m_renameError = new QLabel;
+    m_renameError->setObjectName(QStringLiteral("renameError"));
+    m_renameError->setWordWrap(true);
+    m_renameError->setContentsMargins(7, 0, 0, 0);
+    m_renameError->hide();
+    v->addWidget(m_renameError);
+    connect(m_fileName, &QLineEdit::textEdited, this, [this](const QString &text) {
+        const QString why = fileNameProblem(text.trimmed());
+        m_renameError->setText(why);
+        m_renameError->setVisible(!why.isEmpty());
+    });
+    connect(m_fileName, &QLineEdit::editingFinished, this, &DetailPanel::fileNameEdited);
+    connect(m_useTitle, &QPushButton::clicked, this, [this] {
+        const QString base = Meta::safeFileBase(m_title->text());
+        if (base.isEmpty())
+            return;
+        if (const QString why = fileNameProblem(base); !why.isEmpty()) {
+            showRenameError(why);
+            return;
+        }
+        emit renameFileRequested(base);
+    });
+    connect(m_title, &QLineEdit::textChanged, this, &DetailPanel::updateUseTitle);
+    m_fileName->installEventFilter(this);
+
     m_fileInfo = new QLabel;
     m_fileInfo->setWordWrap(true);
     m_fileInfo->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -67,12 +117,10 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     auto *buttons = new QHBoxLayout;
     m_playButton = new QPushButton(tr("Play"));
     m_revealButton = new QPushButton(tr("Show in folder"));
-    m_renameButton = new QPushButton(tr("Rename file…"));
-    m_renameButton->setToolTip(tr("Rename the file on disk (Shift+F2). Tags and notes are kept."));
     m_deleteButton = new QPushButton;
     m_deleteButton->setToolTip(tr("Move to Trash (Del)"));
     m_deleteButton->setAccessibleName(tr("Move to Trash"));
-    for (QPushButton *b : {m_playButton, m_revealButton, m_renameButton}) {
+    for (QPushButton *b : {m_playButton, m_revealButton}) {
         b->setObjectName(QStringLiteral("pill"));
         b->setCursor(Qt::PointingHandCursor);
         buttons->addWidget(b);
@@ -81,7 +129,6 @@ DetailPanel::DetailPanel(QWidget *parent) : QWidget(parent)
     m_deleteButton->setObjectName(QStringLiteral("pill"));
     m_deleteButton->setCursor(Qt::PointingHandCursor);
     buttons->addWidget(m_deleteButton);
-    connect(m_renameButton, &QPushButton::clicked, this, &DetailPanel::renameRequested);
     connect(m_deleteButton, &QPushButton::clicked, this, &DetailPanel::deleteRequested);
     v->addLayout(buttons);
     v->addSpacing(4);
@@ -207,7 +254,6 @@ void DetailPanel::refreshIcons()
     const QColor fg = palette().color(QPalette::ButtonText);
     m_playButton->setIcon(Icons::icon(Icons::Play, fg));
     m_revealButton->setIcon(Icons::icon(Icons::Folder, fg));
-    m_renameButton->setIcon(Icons::icon(Icons::Pencil, fg));
     m_deleteButton->setIcon(Icons::icon(Icons::Trash, QColor(214, 96, 96)));
 }
 
@@ -306,11 +352,70 @@ void DetailPanel::updateFileInfo()
     if (m_rec.durationMs > 0)
         facts << Meta::formatDuration(m_rec.durationMs);
     facts << QLocale().formattedDataSize(m_rec.size);
-    const QString folder = m_rec.relativeDir.isEmpty() ? QString() : m_rec.relativeDir + '/';
-    m_fileInfo->setText(QStringLiteral("%1<b>%2</b><br>%3")
-                            .arg(folder.toHtmlEscaped(), m_rec.fileName.toHtmlEscaped(),
-                                 facts.join(QStringLiteral(" · ")).toHtmlEscaped()));
+    m_folder->setText(m_rec.relativeDir.isEmpty() ? QString() : m_rec.relativeDir + '/');
+    m_folder->setVisible(!m_rec.relativeDir.isEmpty());
+    const QFileInfo fi(m_rec.fileName);
+    if (!m_fileName->hasFocus())
+        m_fileName->setText(fi.completeBaseName());
+    m_suffix->setText(fi.suffix().isEmpty() ? QString() : '.' + fi.suffix());
+    m_fileInfo->setText(facts.join(QStringLiteral(" · ")).toHtmlEscaped());
     m_fileInfo->setToolTip(QDir::toNativeSeparators(m_rec.path));
+    m_renameError->hide();
+    updateUseTitle();
+}
+
+void DetailPanel::updateUseTitle()
+{
+    const QString base = Meta::safeFileBase(m_title->text());
+    m_useTitle->setVisible(m_has && !base.isEmpty() && base != QFileInfo(m_rec.fileName).completeBaseName());
+}
+
+QString DetailPanel::fileNameProblem(const QString &base) const
+{
+    if (base.isEmpty())
+        return tr("The name can't be empty.");
+    if (base.contains(QLatin1Char('/')) || base.contains(QChar(0)))
+        return tr("The name can't contain “/”.");
+    if (base == QLatin1String(".") || base == QLatin1String(".."))
+        return tr("That name isn't allowed.");
+    const QFileInfo fi(m_rec.path);
+    const QString name = fi.suffix().isEmpty() ? base : base + '.' + fi.suffix();
+    const QString target = fi.dir().filePath(name);
+    if (target != m_rec.path && QFileInfo::exists(target))
+        return tr("There's already a file called “%1” in this folder.").arg(name);
+    return {};
+}
+
+void DetailPanel::fileNameEdited()
+{
+    if (!m_has || m_loading)
+        return;
+    const QString base = m_fileName->text().trimmed();
+    if (base == QFileInfo(m_rec.fileName).completeBaseName()) {
+        m_renameError->hide();
+        return;
+    }
+    if (const QString why = fileNameProblem(base); !why.isEmpty()) {
+        if (!m_fileName->hasFocus()) // clicked away: put the real name back, keep the message
+            m_fileName->setText(QFileInfo(m_rec.fileName).completeBaseName());
+        showRenameError(why);
+        return;
+    }
+    emit renameFileRequested(base);
+}
+
+void DetailPanel::showRenameError(const QString &message)
+{
+    m_renameError->setText(message);
+    m_renameError->setVisible(!message.isEmpty());
+}
+
+void DetailPanel::focusFileName()
+{
+    if (!m_has)
+        return;
+    m_fileName->setFocus(Qt::ShortcutFocusReason);
+    m_fileName->selectAll();
 }
 
 void DetailPanel::setKnownTags(const QStringList &tags)
@@ -378,4 +483,22 @@ void DetailPanel::focusTagInput()
 {
     if (m_has)
         m_tagInput->setFocus();
+}
+
+bool DetailPanel::eventFilter(QObject *obj, QEvent *e)
+{
+    // Claim Escape before the window's own Escape shortcut sees it.
+    if (obj == m_fileName && e->type() == QEvent::ShortcutOverride
+        && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        e->accept();
+        return true;
+    }
+    if (obj == m_fileName && e->type() == QEvent::KeyPress
+        && static_cast<QKeyEvent *>(e)->key() == Qt::Key_Escape) {
+        m_fileName->setText(QFileInfo(m_rec.fileName).completeBaseName());
+        m_renameError->hide();
+        m_fileName->clearFocus(); // editingFinished now sees no change
+        return true;
+    }
+    return QWidget::eventFilter(obj, e);
 }

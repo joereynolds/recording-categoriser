@@ -10,6 +10,7 @@
 
 class DetailPanel;
 class FilterProxy;
+class NoticeBar;
 class PlayerBar;
 class QFileSystemWatcher;
 class QLabel;
@@ -68,7 +69,13 @@ private:
     void showInFolder(const QString &path);
     void renameCurrentFile();
     void renameSelectionToTitles();
+    void renameCurrentTo(const QString &newBase);
+    void undoRename();
     void deleteSelection();
+    void deleteRecordings(const QList<Recording> &recs);
+    void deletePermanently(const QList<Recording> &recs);
+    void removeFromView(const QSet<QString> &paths, int oldRow);
+    void undoTrash();
     QList<Recording> selectedRecordings() const;
     bool renameOnDisk(int row, const QString &newPath, QString *error);
 
@@ -84,6 +91,10 @@ private:
     DetailPanel *m_detail;
     PlayerBar *m_player;
     WaveformAnalyzer *m_analyzer;
+    NoticeBar *m_notice;
+    struct Trashed { Recording rec; QString trashPath; };
+    QList<Trashed> m_lastTrashed;
+    QList<QPair<QString, QString>> m_lastRenames; // (current path, original path)
 
     QAction *m_openAction = nullptr;
     QAction *m_rescanAction = nullptr;
@@ -97,6 +108,7 @@ private:
     QSplitter *m_splitter;
     QListWidget *m_statusList;
     QListWidget *m_colorList;
+    QListWidget *m_ratingList;
     QListWidget *m_tagList;
     QLineEdit *m_search;
     QLabel *m_countLabel;

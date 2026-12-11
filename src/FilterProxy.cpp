@@ -29,6 +29,11 @@ void FilterProxy::setColorFilter(int color)
     changeFilter([&] { m_color = color; });
 }
 
+void FilterProxy::setRatingFilter(int rating)
+{
+    changeFilter([&] { m_rating = rating; });
+}
+
 void FilterProxy::setTagFilter(const QSet<QString> &tags)
 {
     changeFilter([&] { m_tags = tags; });
@@ -46,6 +51,8 @@ bool FilterProxy::filterAcceptsRow(int sourceRow, const QModelIndex &) const
     if (m_status >= 0 && r.status != m_status)
         return false;
     if (m_color >= 0 && r.color != m_color)
+        return false;
+    if (m_rating >= 0 && r.rating != m_rating)
         return false;
     for (const QString &tag : m_tags) {
         if (tag == UntaggedToken) {
