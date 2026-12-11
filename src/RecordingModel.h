@@ -1,0 +1,38 @@
+#pragma once
+
+#include "Recording.h"
+
+#include <QAbstractTableModel>
+#include <QHash>
+#include <QVector>
+
+class RecordingModel : public QAbstractTableModel {
+    Q_OBJECT
+public:
+    enum Column { ColTitle, ColStatus, ColTags, ColRating, ColLength, ColRecorded,
+                  ColKey, ColBpm, ColFile, ColCount };
+    enum Roles { SortRole = Qt::UserRole + 1, ChipTextsRole, ChipColorsRole, FingerprintRole };
+
+    explicit RecordingModel(QObject *parent = nullptr);
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    int columnCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QVariant headerData(int section, Qt::Orientation o, int role) const override;
+
+    void setRecordings(QVector<Recording> items);
+    const QVector<Recording> &recordings() const { return m_items; }
+    const Recording &at(int row) const { return m_items.at(row); }
+    int rowOf(const QString &fingerprint) const;
+
+    // Copies the metadata onto every row with this fingerprint (duplicates share metadata).
+    void updateRecording(const Recording &r);
+    void setDuration(const QString &fingerprint, qint64 ms);
+    void setPlaying(const QString &fingerprint);
+
+private:
+    void emitRowChanged(const QString &fingerprint);
+    QVector<Recording> m_items;
+    QHash<QString, QList<int>> m_rowsByFp;
+    QString m_playingFp;
+};

@@ -1,0 +1,180 @@
+#include "RecordingModel.h"
+
+#include <QBrush>
+#include <QFont>
+
+RecordingModel::RecordingModel(QObject *parent) : QAbstractTableModel(parent) {}
+
+int RecordingModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : int(m_items.size());
+}
+
+int RecordingModel::columnCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : ColCount;
+}
+
+QVariant RecordingModel::headerData(int section, Qt::Orientation o, int role) const
+{
+    if (o != Qt::Horizontal || role != Qt::DisplayRole)
+        return {};
+    switch (section) {
+    case ColTitle:    return tr("Title");
+    case ColStatus:   return tr("Status");
+    case ColTags:     return tr("Tags");
+    case ColRating:   return tr("Rating");
+    case ColLength:   return tr("Length");
+    case ColRecorded: return tr("Recorded");
+    case ColKey:      return tr("Key");
+    case ColBpm:      return tr("BPM");
+    case ColFile:     return tr("File");
+    }
+    return {};
+}
+
+QVariant RecordingModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= m_items.size())
+        return {};
+    const Recording &r = m_items.at(index.row());
+    const int col = index.column();
+    const bool discarded = r.status == Meta::Discard;
+
+    switch (role) {
+    case Qt::DisplayRole:
+        switch (col) {
+        case ColTitle:    return r.displayTitle();
+        case ColStatus:   return Meta::statusName(r.status);
+        case ColTags:     return r.tags.join(QStringLiteral(", "));
+        case ColRating:   return Meta::stars(r.rating);
+        case ColLength:   return r.durationMs == 0 ? QStringLiteral("?") : Meta::formatDuration(r.durationMs);
+        case ColRecorded: return r.recordedAt.toString(QStringLiteral("yyyy-MM-dd  HH:mm"));
+        case ColKey:      return r.musicalKey;
+        case ColBpm:      return r.bpm > 0 ? QString::number(r.bpm) : QString();
+        case ColFile:     return r.relativeDir.isEmpty() ? r.fileName : r.relativeDir + '/' + r.fileName;
+        }
+        break;
+    case Qt::DecorationRole:
+        if (col == ColTitle)
+            return Meta::colorIcon(r.color);
+        break;
+    case Qt::BackgroundRole:
+        if (r.color > 0) {
+            QColor c = Meta::colorValue(r.color);
+            c.setAlpha(50);
+            return QBrush(c);
+        }
+        break;
+    case Qt::ForegroundRole:
+        if (col == ColRating)
+            return QColor(225, 165, 20, discarded ? 120 : 255);
+        if (discarded)
+            return QColor(128, 128, 128);
+        break;
+    case Qt::FontRole: {
+        const bool playing = !m_playingFp.isEmpty() && r.fingerprint == m_playingFp;
+        if (!playing && !discarded && col != ColTitle)
+            break;
+        QFont f;
+        if (col == ColTitle || playing)
+            f.setBold(true);
+        if (discarded)
+            f.setItalic(true);
+        return f;
+    }
+    case Qt::TextAlignmentRole:
+        if (col == ColLength || col == ColBpm)
+            return int(Qt::AlignRight | Qt::AlignVCenter);
+        break;
+    case Qt::ToolTipRole:
+        if (col == ColTitle && !r.notes.isEmpty())
+            return r.notes;
+        if (col == ColFile || col == ColTitle)
+            return r.path;
+        break;
+    case SortRole:
+        switch (col) {
+        case ColTitle:    return r.displayTitle().toLower();
+        case ColStatus:   return r.status;
+        case ColTags:     return r.tags.join(' ');
+        case ColRating:   return r.rating;
+        case ColLength:   return r.durationMs;
+        case ColRecorded: return r.recordedAt.toMSecsSinceEpoch();
+        case ColKey:      return r.musicalKey;
+        case ColBpm:      return r.bpm;
+        case ColFile:     return r.path.toLower();
+        }
+        break;
+    case ChipTextsRole:
+        if (col == ColStatus)
+            return QStringList{Meta::statusName(r.status)};
+        if (col == ColTags)
+            return r.tags;
+        break;
+    case ChipColorsRole: {
+        QVariantList colors;
+        if (col == ColStatus) {
+            colors << Meta::statusColor(r.status);
+        } else if (col == ColTags) {
+            for (const QString &t : r.tags) {
+                QColor c = Meta::tagColor(t);
+                if (discarded)
+                    c.setAlpha(110);
+                colors << c;
+            }
+        }
+        return colors;
+    }
+    case FingerprintRole:
+        return r.fingerprint;
+    }
+    return {};
+}
+
+void RecordingModel::setRecordings(QVector<Recording> items)
+{
+    beginResetModel();
+    m_items = std::move(items);
+    m_rowsByFp.clear();
+    for (int i = 0; i < m_items.size(); ++i)
+        m_rowsByFp[m_items[i].fingerprint].append(i);
+    endResetModel();
+}
+
+int RecordingModel::rowOf(const QString &fingerprint) const
+{
+    auto it = m_rowsByFp.constFind(fingerprint);
+    return it == m_rowsByFp.cend() || it->isEmpty() ? -1 : it->first();
+}
+
+void RecordingModel::emitRowChanged(const QString &fingerprint)
+{
+    for (int row : m_rowsByFp.value(fingerprint))
+        emit dataChanged(index(row, 0), index(row, ColCount - 1));
+}
+
+void RecordingModel::updateRecording(const Recording &r)
+{
+    for (int row : m_rowsByFp.value(r.fingerprint))
+        m_items[row].copyMetadataFrom(r);
+    emitRowChanged(r.fingerprint);
+}
+
+void RecordingModel::setDuration(const QString &fingerprint, qint64 ms)
+{
+    for (int row : m_rowsByFp.value(fingerprint)) {
+        m_items[row].durationMs = ms;
+        emit dataChanged(index(row, ColLength), index(row, ColLength));
+    }
+}
+
+void RecordingModel::setPlaying(const QString &fingerprint)
+{
+    const QString old = m_playingFp;
+    m_playingFp = fingerprint;
+    if (!old.isEmpty())
+        emitRowChanged(old);
+    if (!fingerprint.isEmpty() && fingerprint != old)
+        emitRowChanged(fingerprint);
+}
